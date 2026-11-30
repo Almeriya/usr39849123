@@ -212,15 +212,21 @@ class Campaign(PublicInfrastructure):
         self.save()
 
     def focused(self, juce):
+        from gate import FOCUSED_REGRESSIONS, inspect_focused_ctest
         from native_reference import TESTS
+        regression = FOCUSED_REGRESSIONS.get((self.args.arch, self.args.profile))
+        require(regression or self.args.profile == 'Release', 'Unknown focused profile')
+        cases = regression or {name: name for name in (*TESTS, 'SwaraXTFirmwareParameterTests')}
         build, _ = self.configure(juce)
-        targets = [*TESTS, 'SwaraXTFirmwareParameterTests']
-        self.run('build-focused', ['cmake','--build',build,'--target',*targets,'--parallel','2'],
+        self.run('build-focused', ['cmake','--build',build,'--target',*cases.values(),'--parallel','2'],
                  timeout=7200)
+        junit = self.root / 'ctest.xml'
         self.run('ctest-focused', ['ctest','--test-dir',build,'--output-on-failure','--no-tests=error',
-                 '--test-output-size-passed','16777216','--output-junit',self.root/'ctest.xml',
-                 '-R','^('+'|'.join(targets)+')$'], timeout=3000)
-        self.native_reference()
+                 '--test-output-size-passed','16777216','--output-junit',junit,
+                 '-R','^('+'|'.join(map(re.escape, cases))+')$'], timeout=3000)
+        inspect_focused_ctest(junit, cases)
+        if regression is None:
+            self.native_reference()
 
     def controls(self, flags):
         samples = {'asan-ubsan': [
@@ -551,7 +557,7 @@ class Campaign(PublicInfrastructure):
             self.finish_evidence()
             require(validation_passed, 'Mandatory native validation failed; validator and regression evidence retained')
             self.report['decision'] = {'preflight': 'PREFLIGHT_PASS', 'universal': 'BUILD_PASS_UNQUALIFIED',
-                'focused': 'FOCUSED_NATIVE_REFERENCE_PASS',
+                'focused': 'FOCUSED_NATIVE_REFERENCE_PASS' if self.args.profile == 'Release' else 'FOCUSED_REGRESSION_PASS',
                 'smoke': 'SMOKE_PASS_NOT_FULLY_QUALIFIED', 'tests': 'NATIVE_PROFILE_PASS_NOT_FULLY_QUALIFIED'}[self.args.task]
         except BaseException as error:
             self.report['decision'] = 'QUALIFICATION_FAILED'

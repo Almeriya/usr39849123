@@ -779,6 +779,12 @@ target_compile_definitions(SwaraXTDualSvfDormancyTests PRIVATE
     SWARAXT_ENABLE_MANUAL_SWITCH_TESTS=1 SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS=1
     SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1 SWARAXT_ENABLE_IDLE_CPU_TESTS=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 swaraxt_enable_warnings_as_errors(SwaraXTDualSvfDormancyTests)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64"
+        AND CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=thread( |$)")
+    # These render matrices run under TSan with their full assertion inventory.
+    set_tests_properties(SwaraXTSequencerMidi-post-render SwaraXTDualSvfDormancyTests
+        PROPERTIES TIMEOUT 600)
+endif()
 
 swaraxt_add_plugin_console_test(SwaraXTFxOffDcBlockerAudit DcAudit/FxOffDcBlockerAuditMain.cpp NO_TEST)
 target_compile_definitions(SwaraXTFxOffDcBlockerAudit PRIVATE

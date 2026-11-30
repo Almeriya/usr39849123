@@ -10,6 +10,23 @@ import xml.etree.ElementTree as ET
 from native_reference import BASELINE_SHA, TESTS
 from policy import require, digest, owned_path, JUCE_SHA, SDK_SHA, SEAL, PRODUCTION_PARITY
 
+FOCUSED_REGRESSIONS = {
+    ('arm64', 'tsan'): {'SwaraXTClassicDcBypassDifferential': 'SwaraXTClassicDcBypassDifferential'},
+    ('x86_64', 'Debug'): {'SwaraXTDualSvfGuiTests': 'SwaraXTDualSvfGuiTests'},
+    ('x86_64', 'tsan'): {
+        'SwaraXTSequencerMidi-post-render': 'SwaraXTSequencerMidiTests',
+        'SwaraXTDualSvfDormancyTests': 'SwaraXTDualSvfDormancyTests',
+    },
+}
+
+
+def inspect_focused_ctest(path, expected):
+    selected = list(ET.parse(path).getroot().iter('testcase'))
+    require(len(selected) == len(expected) and {item.get('name') for item in selected} == set(expected)
+            and all(item.get('status') == 'run' and all(item.find(tag) is None
+                    for tag in ('failure', 'error', 'skipped')) for item in selected),
+            'Incomplete focused test execution')
+
 
 def inspect_ctest(path, expected):
     cases = list(ET.parse(path).getroot().iter('testcase'))
@@ -45,6 +62,7 @@ def evaluate(root, args):
         expected |= {('tests', a, p) for a in ('arm64', 'x86_64') for p in ('Release', 'Debug', 'asan-ubsan', 'tsan')}
     if args.mode == 'focused':
         expected |= {('focused', a, 'Release') for a in ('arm64', 'x86_64')}
+        expected |= {('focused', a, p) for a, p in FOCUSED_REGRESSIONS}
     authority = None
     if args.mode in ('focused','full'):
         from native_reference import SOURCE, stage_authority
@@ -66,6 +84,9 @@ def evaluate(root, args):
         expected_decision = {'preflight': 'PREFLIGHT_PASS', 'universal': 'BUILD_PASS_UNQUALIFIED',
             'focused': 'FOCUSED_NATIVE_REFERENCE_PASS',
             'smoke': 'SMOKE_PASS_NOT_FULLY_QUALIFIED', 'tests': 'NATIVE_PROFILE_PASS_NOT_FULLY_QUALIFIED'}[data['stage']]
+        regression = FOCUSED_REGRESSIONS.get(key[1:]) if data['stage'] == 'focused' else None
+        if regression:
+            expected_decision = 'FOCUSED_REGRESSION_PASS'
         require(data['decision'] == expected_decision, 'Native stage did not pass')
         commands = {c['name']: c['exit_code'] for c in data['commands']}
         require(commands.get('ci-harness-regression') == 0, 'Missing harness controls')
@@ -111,7 +132,13 @@ def evaluate(root, args):
                 require(sdk['sdk_sha'] == SDK_SHA and sdk['sdk_exit_code'] == 0 and commands.get('validator-selftest') == 0 and commands.get('validator-extensive') == 0, 'Steinberg validator incomplete')
                 match = re.search(r'Result: (\d+) tests passed, (\d+) tests failed', (report_path.parent / 'validator-extensive.log').read_text())
                 require(match and int(match[1]) >= 100 and int(match[2]) == 0, 'Extensive VST3 results incomplete')
-        if data['stage'] in ('focused','tests'):
+        if regression:
+            require(commands.get('build-focused') == 0 and commands.get('ctest-focused') == 0,
+                    'Missing focused regression commands')
+            inspect_focused_ctest(report_path.parent/'ctest.xml', regression)
+            if data['profile'] == 'tsan':
+                require(data['sanitizer_negative_controls'] == 'PASS', 'TSan sensitivity control missing')
+        elif data['stage'] in ('focused','tests'):
             from native_reference import linux, windows, verify_junit
             evidence = data['audio_reference_provenance']
             require(verify_junit(authority, report_path.parent/'ctest.xml')==evidence,
@@ -125,11 +152,7 @@ def evaluate(root, args):
                     results[name]['matches_released_linux'] is True for name,count in TESTS.items()),
                     'Incomplete released 66-case audio comparison')
             if data['stage']=='focused':
-                selected = list(ET.parse(report_path.parent/'ctest.xml').getroot().iter('testcase'))
-                require({item.get('name') for item in selected}==set(TESTS)|{'SwaraXTFirmwareParameterTests'}
-                        and len(selected)==5 and all(item.get('status')=='run' and
-                        all(item.find(tag) is None for tag in ('failure','error','skipped')) for item in selected),
-                        'Incomplete focused test execution')
+                inspect_focused_ctest(report_path.parent/'ctest.xml', set(TESTS)|{'SwaraXTFirmwareParameterTests'})
         found[key] = data
     require(set(found) == expected, 'Failed, missing, skipped or cancelled required stage')
     universal = found.get(('universal', 'x86_64', 'Release'))

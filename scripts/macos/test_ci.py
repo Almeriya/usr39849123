@@ -9,6 +9,23 @@ import unittest
 from unittest.mock import Mock, patch
 
 from ci import Campaign, require_share_test_cache
+from gate import FOCUSED_REGRESSIONS, inspect_focused_ctest
+
+
+class FocusedRegressionTests(unittest.TestCase):
+    def test_requires_exact_unskipped_ctest_inventory(self):
+        names = list(FOCUSED_REGRESSIONS['x86_64', 'tsan'])
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / 'ctest.xml'
+            cases = [f'<testcase name="{name}" status="run"/>' for name in names]
+            report.write_text('<testsuite>' + ''.join(cases) + '</testsuite>')
+            inspect_focused_ctest(report, names)
+            for entries in (cases[:1], cases[:1] * 2, [
+                cases[0], f'<testcase name="{names[1]}" status="run"><skipped/></testcase>'
+            ]):
+                report.write_text('<testsuite>' + ''.join(entries) + '</testsuite>')
+                with self.assertRaisesRegex(RuntimeError, 'Incomplete focused test execution'):
+                    inspect_focused_ctest(report, names)
 
 
 class ShareTestCacheTests(unittest.TestCase):

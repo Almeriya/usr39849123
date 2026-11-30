@@ -4,7 +4,7 @@
   "reviewed_changes": {
     ".github/workflows/macos-qualification.yml": [
       null,
-      "100644 blob 4ab41829dd1d4743c08d5f94f93f01381bca5378"
+      "100644 blob e4adc16aaa91ccf1c250631b39ab019cf4d1f414"
     ],
     "CMakeLists.txt": [
       "100644 blob 0022902c9341d45ace419554ccf47a1307bf50eb",
@@ -54,13 +54,25 @@
       null,
       "100644 blob 5fa6b7e019e5fbe4886448d5d756f4a919c6d879"
     ],
+    "Tests/AudioRegression/ClassicDcDifferentialTestsMain.cpp": [
+      "100644 blob 4e5e0c855fb9d424d2fe2c019862c483825b81f0",
+      "100644 blob 060d0d272407e8f69de9a86aec189ab664df4ddb"
+    ],
     "Tests/CMakeLists.txt": [
       "100644 blob 12087ca932092928fe2c41a4a7f8e410ba1752e4",
-      "100644 blob d899111901329545bb43448cb861c4c89a4ebffc"
+      "100644 blob 07d7aa708d26b715fbe11dafaae94f5a038f59ba"
+    ],
+    "Tests/GuiSync/DualSvfGuiTestsMain.cpp": [
+      "100644 blob 7d63a3dc7a52d85968deee80a2b6cf08114a9aa5",
+      "100644 blob c393f8023164ec992baaa9e5dde4aabc6bab22b0"
     ],
     "Tests/Qualification.cmake": [
       "100644 blob 4f8dc9ec03511c5262dfe20ffa2d0fab18c3c65c",
       "100644 blob 0dba0159952aebe0554b0540368bb9ed5166ac67"
+    ],
+    "Tests/Sequencer/SequencerMidiTestsMain.cpp": [
+      "100644 blob 61d3fe9d4b7970ab172b20fd3676b8307627a3d6",
+      "100644 blob 5160fc53f5f6047796da4a44c8e22930b856cb8e"
     ],
     "Tests/avrlib_hd/UpperRegisterOscillatorTestsMain.cpp": [
       "100644 blob 624ee49d7932659e8b22ca215e9ac911bdbf420a",
@@ -108,7 +120,7 @@
     ],
     "scripts/macos/ci.py": [
       null,
-      "100644 blob 4a3b2aca338ba2375c7ae60ba1b1343f17d977dc"
+      "100644 blob ffcc47f831e9db3a22ae4d89e7410391ba51a28a"
     ],
     "scripts/macos/cutoff/CutoffParameterTests.cpp": [
       null,
@@ -120,7 +132,7 @@
     ],
     "scripts/macos/gate.py": [
       null,
-      "100644 blob 9baefb545b074a467e7498e0475826d3d07c6703"
+      "100644 blob 3f61f60f54a1997b7f0e5e2faa097435d82c9f97"
     ],
     "scripts/macos/infrastructure.py": [
       null,
@@ -156,7 +168,7 @@
     ],
     "scripts/macos/test_ci.py": [
       null,
-      "100644 blob 26d4cfdfe6cd2d26e8d114946df66487725995eb"
+      "100644 blob 5484b21fcb04621357378b70a150e1621d8b3579"
     ],
     "scripts/macos/test_package_release_candidate.py": [
       null,

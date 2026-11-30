@@ -665,6 +665,7 @@ jobs:
         'refs/heads/ci/mac140/build/') && 'build') || 'preflight' }}
       SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
       TARGET_ARCH: ${{ matrix.platform.arch }}
+      TARGET_PROFILE: ${{ matrix.platform.profile }}
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -683,10 +684,10 @@ jobs:
         \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
       env:
         RUNNER_ENVIRONMENT: ${{ runner.environment }}
-    - name: Run released 66-case audio reference and firmware controls
+    - name: Run focused release references or failure-specific controls
       shell: bash
       run: python3 scripts/macos/ci.py focused --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --arch
-        "$TARGET_ARCH" --root "$RUNNER_TEMP/swara-focused"
+        "$TARGET_ARCH" --profile "$TARGET_PROFILE" --root "$RUNNER_TEMP/swara-focused"
       env:
         RUNNER_ENVIRONMENT: ${{ runner.environment }}
     - name: Scan the allowlisted artifact files for credentials
@@ -714,7 +715,7 @@ jobs:
       if: '!cancelled() && steps.scan-4.outcome == ''success'''
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
-        name: mac-focused-${{ matrix.platform.arch }}-${{ github.sha }}-${{ github.run_attempt }}
+        name: mac-focused-${{ matrix.platform.arch }}-${{ matrix.platform.profile }}-${{ github.sha }}-${{ github.run_attempt }}
         path: '${{ runner.temp }}/swara-focused/*.log
 
           ${{ runner.temp }}/swara-focused/*.json
@@ -738,8 +739,19 @@ jobs:
         platform:
         - runner: macos-15
           arch: arm64
+          profile: Release
         - runner: macos-15-intel
           arch: x86_64
+          profile: Release
+        - runner: macos-15
+          arch: arm64
+          profile: tsan
+        - runner: macos-15-intel
+          arch: x86_64
+          profile: Debug
+        - runner: macos-15-intel
+          arch: x86_64
+          profile: tsan
     needs:
     - preflight-intel
     - preflight-arm64

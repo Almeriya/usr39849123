@@ -1101,6 +1101,7 @@ void testHostRenderReprepare()
                            "stopped transport processes no HOST clock ticks");
                     std::printf("post-render rate=%.0f block=%d mode=%d release=%d midiOut=%d peak=%.9g running=%d outstanding=%d\n",
                                 rate, size, mode, release, midiOut, finalPeak, part.running(), ledger.stuck());
+                    std::fflush(stdout);
                     host.playing = true;
                     midi.clear();
                     checkedProcess(p, audio, midi);

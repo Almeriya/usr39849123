@@ -439,8 +439,20 @@ void presetSelectorPopulation()
         expect(processor.getPresetEntries().size() == static_cast<size_t>(processor.getNumPrograms()),
                "clean CI state has factory presets only");
         expectPresetSelectorMatches(processor, preset, "empty-user-dir");
+#if defined(__APPLE__)
+        // Give the Cocoa popup a native peer and wait for its modal component.
+        editor.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+        editor.setVisible(true);
+        const auto* previousModal = juce::Component::getCurrentlyModalComponent();
+#endif
         preset.showPopup();
         expect(preset.isPopupActive(), "preset popup opens with only factory presets");
+#if defined(__APPLE__)
+        expect(pumpUntil([&] {
+            const auto* modal = juce::Component::getCurrentlyModalComponent();
+            return modal != nullptr && modal != previousModal;
+        }, 1000), "factory-only preset popup enters native modal state");
+#endif
         juce::PopupMenu::dismissAllActiveMenus();
         expect(pumpUntil([&] { return ! preset.isPopupActive(); }, 1000),
                "factory-only preset popup dismisses");
