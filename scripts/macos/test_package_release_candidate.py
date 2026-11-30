@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from package_release_candidate import VERSION, FORMATS, PKG_ID, inventory, require
+from package_release_candidate import VERSION, FORMATS, PKG_ID, copy_documentation, inventory, require
 
 
 class MacQaPackagingTests(unittest.TestCase):
@@ -15,6 +15,16 @@ class MacQaPackagingTests(unittest.TestCase):
         self.assertEqual(VERSION, '1.4.0')
         self.assertEqual(FORMATS, ('Swara XT.component', 'Swara XT.vst3'))
         self.assertEqual(PKG_ID, 'com.montronedsp.swaraxt.macosinstaller')
+
+    def test_stage_documentation_from_the_release_checkout(self):
+        repo = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmp:
+            destination = Path(tmp) / 'Documentation'
+            revision = 'a' * 40
+            copy_documentation(repo, destination, revision)
+            self.assertEqual((destination / 'LICENSE.txt').read_bytes(), (repo / 'LICENSE').read_bytes())
+            self.assertEqual((destination / 'MIT_LICENSE.txt').read_bytes(), (repo / 'LICENSES/MIT.txt').read_bytes())
+            self.assertIn(revision, (destination / 'SOURCE.txt').read_text())
 
     def test_manifest_hash_and_executable_ownership(self):
         with tempfile.TemporaryDirectory() as tmp:

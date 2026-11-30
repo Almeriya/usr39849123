@@ -108,7 +108,7 @@ def verify_candidate(candidate, source_sha, version):
 def copy_documentation(repo, destination, sha):
     destination.mkdir()
     docs = {
-        'LICENSE.txt': 'COPYING',
+        'LICENSE.txt': 'LICENSE',
         'COPYRIGHT.txt': 'COPYRIGHT',
         'THIRD_PARTY_NOTICES.txt': 'THIRD_PARTY_NOTICES.md',
         'PANEL_ARTWORK_ATTRIBUTION.txt': 'resources/Skin/ATTRIBUTION.md',

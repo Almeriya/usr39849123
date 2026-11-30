@@ -136,7 +136,7 @@
     ],
     "scripts/macos/package_release_candidate.py": [
       null,
-      "100644 blob 685f942586952075efde2ad683408c395c89d224"
+      "100644 blob b5e04bb5d0f86c89aa83ce851b189882d5f00a62"
     ],
     "scripts/macos/policy.py": [
       null,
@@ -160,7 +160,7 @@
     ],
     "scripts/macos/test_package_release_candidate.py": [
       null,
-      "100644 blob 2daa43085ae6ee6b00326e8c681a5027b39842dd"
+      "100644 blob c32c0a8f3e1ef53140063e877f8d2d622c6f7554"
     ],
     "scripts/macos/test_processes.py": [
       null,
