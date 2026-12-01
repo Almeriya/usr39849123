@@ -459,17 +459,18 @@ void presetSelectorPopulation()
         // Cancel this menu through JUCE's modal callback, as the editor does on teardown.
         const auto selectedId = preset.getSelectedId();
         if (popup != nullptr)
-        {
             popup->exitModalState(0);
-            expect(pumpUntil([&] { return popup == nullptr; }, 1000),
-                   "factory-only native preset popup is destroyed after cancellation");
-        }
+        // JUCE deletes the menu and notifies the selector in the same deferred modal
+        // update. Wait for both before inspecting the result on slower Cocoa runners.
+        expect(pumpUntil([&] {
+            return popup.getComponent() == nullptr && ! preset.isPopupActive();
+        }, 5000), "factory-only native preset popup is destroyed and its selector closes");
         expect(preset.getSelectedId() == selectedId, "preset popup cancellation keeps the selected preset");
 #else
         juce::PopupMenu::dismissAllActiveMenus();
-#endif
         expect(pumpUntil([&] { return ! preset.isPopupActive(); }, 1000),
                "factory-only preset popup dismisses");
+#endif
     }
 
     {
