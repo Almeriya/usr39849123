@@ -8,6 +8,7 @@ import re
 import xml.etree.ElementTree as ET
 
 from native_reference import BASELINE_SHA, TESTS
+from pluginval_evidence import verify_pluginval
 from policy import require, digest, owned_path, JUCE_SHA, SDK_SHA, SEAL, PRODUCTION_PARITY
 
 FOCUSED_REGRESSIONS = {
@@ -88,7 +89,8 @@ def evaluate(root, args):
         if regression:
             expected_decision = 'FOCUSED_REGRESSION_PASS'
         require(data['decision'] == expected_decision, 'Native stage did not pass')
-        commands = {c['name']: c['exit_code'] for c in data['commands']}
+        command_evidence = {c['name']: c for c in data['commands']}
+        commands = {name: c['exit_code'] for name, c in command_evidence.items()}
         require(commands.get('ci-harness-regression') == 0, 'Missing harness controls')
         for name, value in data['file_hashes'].items():
             require(digest(owned_path(report_path.parent / name, report_path.parent)) == value, 'Evidence log checksum mismatch')
@@ -127,7 +129,12 @@ def evaluate(root, args):
                 for fmt in ('AU', 'VST3'):
                     tool = data['external_validators'][fmt]
                     require(tool['strictness'] == 10 and tool['repeat'] == 2 and tool['gui_tests'] is True and tool['pluginval_exit_code'] == 0, 'pluginval validation scope changed')
-                    require(commands.get('pluginval-' + fmt) == 0 and 'SUCCESS' in (report_path.parent / ('pluginval-' + fmt + '.log')).read_text(), 'pluginval did not complete')
+                    require(tool['pluginval_retried'] == ('pluginval-' + fmt + '-retry' in commands)
+                            and tool['pluginval_debugger_reproduced'] is False,
+                            'Inconsistent pluginval retry or debugger result')
+                    require(verify_pluginval(report_path.parent, command_evidence,
+                                             data['architecture'], data['profile'], fmt),
+                            'pluginval did not complete both GUI-enabled rounds')
                 sdk = data['external_validators']['VST3']
                 require(sdk['sdk_sha'] == SDK_SHA and sdk['sdk_exit_code'] == 0 and commands.get('validator-selftest') == 0 and commands.get('validator-extensive') == 0, 'Steinberg validator incomplete')
                 match = re.search(r'Result: (\d+) tests passed, (\d+) tests failed', (report_path.parent / 'validator-extensive.log').read_text())
@@ -178,5 +185,7 @@ def evaluate(root, args):
               'mode': args.mode, 'required_stages': len(expected), 'formats': ['AU', 'VST3'], 'standalone': False,
               'candidate_archive_sha256': universal['candidate_archive_sha256'] if universal else None,
               'distribution_signing': 'NOT_RUN', 'notarization': 'NOT_RUN', 'distribution_approval': False}
+    if args.mode == 'full':
+        output['intel_au_pluginval_retried'] = found['tests', 'x86_64', 'Release']['external_validators']['AU']['pluginval_retried']
     (root / 'qualification-gate.json').write_text(json.dumps(output, indent=2) + '\n')
     print(json.dumps(output, indent=2))

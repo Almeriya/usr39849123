@@ -26,6 +26,7 @@ from policy import (require, hosted_root, owned_path, run_process, compare_publi
 from infrastructure import PublicInfrastructure
 from dependency_overlay import apply as apply_dependency_overlay
 from native_reference import BASELINE_SHA
+from pluginval_evidence import intel_au_graphics_abort, pluginval_debugger_reproduced, pluginval_passed
 
 JUCE_SHA = 'e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8'
 SOURCE = Path(__file__).resolve().parents[2]
@@ -498,16 +499,33 @@ class Campaign(PublicInfrastructure):
         # be quiet longer than the default 30-second inactivity watchdog.
         self.report['pluginval_inactivity_timeout_ms'] = 120000
         self.save()
-        code = self.run('pluginval-' + fmt, [pluginval, '--strictness-level', '10', '--repeat', '2',
-                        '--timeout-ms', '120000', '--randomise', '--verbose', '--random-seed', '0x53776172',
-                        '--output-dir', self.root / ('pluginval-' + fmt), '--validate', bundle],
+        name = 'pluginval-' + fmt
+        argv = [pluginval, '--strictness-level', '10', '--repeat', '2',
+                '--timeout-ms', '120000', '--randomise', '--verbose', '--random-seed', '0x53776172']
+        code = self.run(name, [*argv, '--output-dir', self.root / name, '--validate', bundle],
                         timeout=1800, expected=None, login=True)
+        debugger_reproduced = False
+        if intel_au_graphics_abort(self.root, code, self.args.arch, self.args.profile, fmt):
+            name += '-retry'
+            code = self.run(name, [*argv, '--output-dir', self.root / name, '--validate', bundle],
+                            timeout=1800, expected=None, login=True)
+            trace = 'pluginval-AU-backtrace'
+            self.run(trace, ['/Applications/Xcode_16.4.app/Contents/Developer/usr/bin/lldb',
+                             '--batch', '--no-lldbinit',
+                             '--one-line', 'breakpoint set --name __assert_rtn',
+                             '--one-line', 'run', '--one-line', 'thread backtrace all',
+                             '--one-line-on-crash', 'thread backtrace all', '--',
+                             *argv, '--output-dir', self.root / trace, '--validate', bundle],
+                     timeout=360, expected=None, login=True)
+            debugger_reproduced = pluginval_debugger_reproduced(self.root)
         self.report.setdefault('external_validators', {})[fmt] = {
             'pluginval_archive_sha256': '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f',
             'pluginval_binary_sha256': digest(pluginval), 'pluginval_exit_code': code,
             'pluginval_version': '1.0.4',
-            'strictness': 10, 'repeat': 2, 'gui_tests': True}
-        require(code != 0 or 'SUCCESS' in (self.root / ('pluginval-' + fmt + '.log')).read_text(errors='replace'), 'Incomplete pluginval results')
+            'strictness': 10, 'repeat': 2, 'gui_tests': True,
+            'pluginval_retried': name.endswith('-retry'),
+            'pluginval_debugger_reproduced': debugger_reproduced}
+        require(code != 0 or pluginval_passed(self.root, name), 'Incomplete pluginval GUI results')
         if fmt == 'VST3':
             sdk = self.root / 'vst3sdk'
             sdk_sha = SDK_SHA
@@ -535,7 +553,7 @@ class Campaign(PublicInfrastructure):
             self.report['external_validators'][fmt].update(sdk_sha=SDK_SHA, sdk_binary_sha256=digest(validator), sdk_exit_code=sdk_code)
             if sdk_code != 0:
                 code = sdk_code
-        return code
+        return code or int(debugger_reproduced)
 
     def execute(self):
         try:

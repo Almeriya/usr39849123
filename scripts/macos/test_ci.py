@@ -2,6 +2,7 @@
 # SPDX-FileCopyrightText: 2026 MontroneDSP
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Fail-closed controls for native validation and qualification."""
+import json
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +11,8 @@ from unittest.mock import Mock, patch
 
 from ci import Campaign, require_share_test_cache
 from gate import FOCUSED_REGRESSIONS, inspect_focused_ctest
+from pluginval_evidence import (ABORT_EXIT, EDITOR_FINISH, EDITOR_START, GRAPHICS_ASSERT,
+                                intel_au_graphics_abort, verify_pluginval)
 
 
 class FocusedRegressionTests(unittest.TestCase):
@@ -145,6 +148,7 @@ class PluginvalPolicyTests(unittest.TestCase):
             campaign = Campaign.__new__(Campaign)
             campaign.root = Path(directory)
             campaign.report = {}
+            campaign.args = SimpleNamespace(arch='x86_64', profile='Release')
             pluginval = campaign.root / 'pluginval-tool/pluginval.app/Contents/MacOS/pluginval'
             pluginval.parent.mkdir(parents=True)
             pluginval.touch()
@@ -165,6 +169,85 @@ class PluginvalPolicyTests(unittest.TestCase):
 
             campaign.run = run
             self.assertEqual(campaign.external_validation(bundle, 'AU'), 1)
+
+    def set_graphics_abort(self, root):
+        logfile = root / 'pluginval-AU.log'
+        logfile.write_text(f'{EDITOR_START}\n{GRAPHICS_ASSERT}\n{ABORT_EXIT}\n')
+        (root / 'pluginval-AU.log.process.json').write_text(json.dumps({
+            'success': True, 'original_exit_code': 9, 'timed_out': False, 'cancelled': False,
+            'errors': [], 'signals': [], 'remaining': [], 'descendants_before_cleanup': [],
+        }))
+
+    def test_only_the_observed_clean_intel_au_abort_can_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.set_graphics_abort(root)
+            self.assertTrue(intel_au_graphics_abort(root, 9, 'x86_64', 'Release', 'AU'))
+            for arguments in ((1, 'x86_64', 'Release', 'AU'), (9, 'arm64', 'Release', 'AU'),
+                              (9, 'x86_64', 'Debug', 'AU'), (9, 'x86_64', 'Release', 'VST3')):
+                self.assertFalse(intel_au_graphics_abort(root, *arguments))
+            logfile = root / 'pluginval-AU.log'
+            original = logfile.read_text()
+            for invalid in (original.replace(EDITOR_START, 'Starting tests in: pluginval / Open editor...'),
+                            original.replace(GRAPHICS_ASSERT, 'Assertion failed: other'),
+                            '!!! Test 4 failed\n' + original):
+                logfile.write_text(invalid)
+                self.assertFalse(intel_au_graphics_abort(root, 9, 'x86_64', 'Release', 'AU'))
+            logfile.write_text(original)
+            process = root / 'pluginval-AU.log.process.json'
+            cleanup = json.loads(process.read_text())
+            for key, value in (('timed_out', True), ('cancelled', True), ('signals', ['SIGTERM']),
+                               ('descendants_before_cleanup', [1])):
+                process.write_text(json.dumps({**cleanup, key: value}))
+                self.assertFalse(intel_au_graphics_abort(root, 9, 'x86_64', 'Release', 'AU'))
+
+    def test_retry_preserves_arguments_and_only_complete_normal_run_can_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            campaign = Campaign.__new__(Campaign)
+            campaign.root = Path(directory)
+            campaign.report = {'commands': []}
+            campaign.args = SimpleNamespace(arch='x86_64', profile='Release')
+            root = campaign.root
+            pluginval = root / 'pluginval-tool/pluginval.app/Contents/MacOS/pluginval'
+            pluginval.parent.mkdir(parents=True)
+            pluginval.touch()
+            gui_round = f'{EDITOR_START}\n{EDITOR_FINISH}\n'
+
+            def run(name, argv, **kwargs):
+                if name == 'pluginval-AU':
+                    self.set_graphics_abort(root)
+                    code = 9
+                elif name == 'pluginval-AU-retry':
+                    (root / (name + '.log')).write_text(gui_round * 2 + 'SUCCESS\n')
+                    code = 0
+                else:
+                    self.assertEqual(name, 'pluginval-AU-backtrace')
+                    self.assertIn('thread backtrace all', argv)
+                    self.assertTrue(kwargs['login'])
+                    (root / (name + '.log')).write_text('Debugger replay completed\n')
+                    code = 0
+                campaign.report['commands'].append({'name': name, 'argv': list(map(str, argv)),
+                                                     'exit_code': code})
+                return code
+
+            campaign.run = run
+            self.assertEqual(campaign.external_validation(root / 'Swara XT.component', 'AU'), 0)
+            commands = {c['name']: c for c in campaign.report['commands']}
+            self.assertEqual(list(commands), ['pluginval-AU', 'pluginval-AU-retry', 'pluginval-AU-backtrace'])
+            self.assertTrue(verify_pluginval(root, commands, 'x86_64', 'Release', 'AU'))
+            retry = root / 'pluginval-AU-retry.log'
+            retry.write_text(gui_round + 'SUCCESS\n')
+            self.assertFalse(verify_pluginval(root, commands, 'x86_64', 'Release', 'AU'))
+            retry.write_text(gui_round * 2 + 'SUCCESS\n')
+            commands['pluginval-AU-retry']['exit_code'] = 9
+            self.assertFalse(verify_pluginval(root, commands, 'x86_64', 'Release', 'AU'))
+            commands['pluginval-AU-retry']['exit_code'] = 0
+            trace = root / 'pluginval-AU-backtrace.log'
+            trace.write_text('thread #1, stop reason = breakpoint 1.1\n')
+            self.assertFalse(verify_pluginval(root, commands, 'x86_64', 'Release', 'AU'))
+            commands['pluginval-AU-retry']['argv'].append('--skip-gui-tests')
+            with self.assertRaisesRegex(RuntimeError, 'changed validation arguments'):
+                verify_pluginval(root, commands, 'x86_64', 'Release', 'AU')
 
 
 class QualificationOrchestrationTests(unittest.TestCase):

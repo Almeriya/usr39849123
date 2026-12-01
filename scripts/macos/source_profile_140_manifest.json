@@ -92,7 +92,7 @@
     ],
     "docs/macos/MAC-140.md": [
       null,
-      "100644 blob ad2d85ef00c5388bf58978c476fd450d7d50ea66"
+      "100644 blob d3d1b0d05ba515aacffb73b071655ce94c0c2270"
     ],
     "packaging/macos/README.md": [
       null,
@@ -120,7 +120,7 @@
     ],
     "scripts/macos/ci.py": [
       null,
-      "100644 blob ffcc47f831e9db3a22ae4d89e7410391ba51a28a"
+      "100644 blob dfb97d5f980be2995d5943abd43b3922e59e04a7"
     ],
     "scripts/macos/cutoff/CutoffParameterTests.cpp": [
       null,
@@ -132,7 +132,7 @@
     ],
     "scripts/macos/gate.py": [
       null,
-      "100644 blob 3f61f60f54a1997b7f0e5e2faa097435d82c9f97"
+      "100644 blob f874a900778b84d355f617e933be7f5ecf0876ba"
     ],
     "scripts/macos/infrastructure.py": [
       null,
@@ -149,6 +149,10 @@
     "scripts/macos/package_release_candidate.py": [
       null,
       "100644 blob b5e04bb5d0f86c89aa83ce851b189882d5f00a62"
+    ],
+    "scripts/macos/pluginval_evidence.py": [
+      null,
+      "100644 blob 53031b4124044c9e753294bf39f944d87a6ab2cc"
     ],
     "scripts/macos/policy.py": [
       null,
@@ -168,7 +172,7 @@
     ],
     "scripts/macos/test_ci.py": [
       null,
-      "100644 blob 5484b21fcb04621357378b70a150e1621d8b3579"
+      "100644 blob b63896fba27294392e9217a479435d3aa36a6dd3"
     ],
     "scripts/macos/test_package_release_candidate.py": [
       null,
