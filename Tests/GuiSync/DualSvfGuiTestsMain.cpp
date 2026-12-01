@@ -448,12 +448,26 @@ void presetSelectorPopulation()
         preset.showPopup();
         expect(preset.isPopupActive(), "preset popup opens with only factory presets");
 #if defined(__APPLE__)
+        juce::Component::SafePointer<juce::Component> popup;
         expect(pumpUntil([&] {
-            const auto* modal = juce::Component::getCurrentlyModalComponent();
-            return modal != nullptr && modal != previousModal;
+            auto* modal = juce::Component::getCurrentlyModalComponent();
+            if (modal != nullptr && modal != previousModal
+                && &modal->getLookAndFeel() == &preset.getLookAndFeel())
+                popup = modal;
+            return popup != nullptr;
         }, 1000), "factory-only preset popup enters native modal state");
-#endif
+        // Cancel this menu through JUCE's modal callback, as the editor does on teardown.
+        const auto selectedId = preset.getSelectedId();
+        if (popup != nullptr)
+        {
+            popup->exitModalState(0);
+            expect(pumpUntil([&] { return popup == nullptr; }, 1000),
+                   "factory-only native preset popup is destroyed after cancellation");
+        }
+        expect(preset.getSelectedId() == selectedId, "preset popup cancellation keeps the selected preset");
+#else
         juce::PopupMenu::dismissAllActiveMenus();
+#endif
         expect(pumpUntil([&] { return ! preset.isPopupActive(); }, 1000),
                "factory-only preset popup dismisses");
     }
