@@ -143,6 +143,31 @@ class AuDiscoveryTests(unittest.TestCase):
 
 
 class PluginvalPolicyTests(unittest.TestCase):
+    def test_pinned_download_retries_transient_errors_and_rejects_bad_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            campaign = Campaign.__new__(Campaign)
+            campaign.root = Path(directory)
+            campaign.args = SimpleNamespace(arch='x86_64', profile='Release')
+            archive = campaign.root / 'pluginval.zip'
+
+            def download(name, argv, **kwargs):
+                self.assertEqual(name, 'download-pluginval')
+                self.assertEqual(argv[:2], ['/usr/bin/curl', '--disable'])
+                self.assertIn('--fail', argv)
+                self.assertEqual(argv[argv.index('--retry') + 1], '3')
+                self.assertEqual(argv[argv.index('--output') + 1], archive)
+                self.assertEqual(argv[-1],
+                    'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip')
+                self.assertEqual(kwargs, {'timeout': 220})
+                archive.write_bytes(b'wrong archive contents')
+
+            campaign.run = Mock(side_effect=download)
+            with patch('ci.safe_extract_zip') as extract:
+                with self.assertRaisesRegex(RuntimeError, 'Pinned pluginval archive checksum mismatch'):
+                    campaign.prepare_pluginval()
+            extract.assert_not_called()
+            campaign.run.assert_called_once()
+
     def test_full_stress_and_failure_propagation_remain_required(self):
         with tempfile.TemporaryDirectory() as directory:
             campaign = Campaign.__new__(Campaign)
@@ -263,6 +288,7 @@ class QualificationOrchestrationTests(unittest.TestCase):
             campaign.root = build
             campaign.report = {}
             campaign.prepare = Mock(return_value=build / 'JUCE')
+            campaign.prepare_pluginval = Mock()
             campaign.configure = Mock(return_value=(build, 'Release'))
             campaign.bundles = Mock(return_value=bundles)
             campaign.verified_candidate = Mock(return_value=bundles)
@@ -283,6 +309,8 @@ class QualificationOrchestrationTests(unittest.TestCase):
             campaign.run = Mock(side_effect=run)
             campaign.finish_evidence = Mock()
             calls = Mock()
+            calls.attach_mock(campaign.prepare_pluginval, 'prepare_pluginval')
+            calls.attach_mock(campaign.configure, 'configure')
             calls.attach_mock(campaign.regressions, 'regressions')
             calls.attach_mock(campaign.finish_evidence, 'finish_evidence')
             with patch('infrastructure.cleanup_au') as cleanup, patch('ci.subprocess.check_output', return_value=''):
@@ -291,7 +319,8 @@ class QualificationOrchestrationTests(unittest.TestCase):
             cleanup.assert_called_once_with(build, campaign.run)
             self.assertEqual([call.args[-1] for call in campaign.external_validation.call_args_list], ['AU', 'VST3'])
             self.assertEqual(campaign.report['actual_hosts'], {'AU': 'PASS', 'VST3': 'PASS'})
-            self.assertEqual([call[0] for call in calls.mock_calls], ['regressions', 'finish_evidence'])
+            self.assertEqual([call[0] for call in calls.mock_calls],
+                             ['prepare_pluginval', 'configure', 'regressions', 'finish_evidence'])
             self.assertEqual(campaign.report['native_validation'], 'FAIL')
             self.assertEqual(campaign.report['decision'], 'QUALIFICATION_FAILED')
 

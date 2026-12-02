@@ -16,7 +16,6 @@ import subprocess
 import sys
 import tarfile
 import time
-import urllib.request
 import xml.etree.ElementTree as ET
 
 from login_context import run_login
@@ -29,6 +28,8 @@ from native_reference import BASELINE_SHA
 from pluginval_evidence import intel_au_graphics_abort, pluginval_debugger_reproduced, pluginval_passed
 
 JUCE_SHA = 'e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8'
+PLUGINVAL_URL = 'https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip'
+PLUGINVAL_ARCHIVE_SHA256 = '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f'
 SOURCE = Path(__file__).resolve().parents[2]
 
 
@@ -349,6 +350,8 @@ class Campaign(PublicInfrastructure):
         self.report['candidate_manifest_sha256'] = digest(stage / 'provenance.json')
 
     def tests(self, juce):
+        if self.args.profile == 'Release':
+            self.prepare_pluginval()
         build, config = self.configure(juce)
         # Check the OS-specific memory-protection harness before compiling the
         # full application matrix. The faulting negative controls must run too.
@@ -485,16 +488,25 @@ class Campaign(PublicInfrastructure):
         require(self.actual_hosts(host, self.verified_candidate()), 'Actual native product smoke failed')
         self.report['qualification_scope'] = 'EARLY_NATIVE_HOST_SMOKE_ONLY'
 
+    def prepare_pluginval(self):
+        app = self.root / 'pluginval-tool/pluginval.app'
+        pluginval = app / 'Contents/MacOS/pluginval'
+        if pluginval.is_file():
+            return pluginval
+        archive = self.root / 'pluginval.zip'
+        self.run('download-pluginval', ['/usr/bin/curl', '--disable', '--fail', '--location',
+                 '--silent', '--show-error', '--proto', '=https', '--proto-redir', '=https',
+                 '--connect-timeout', '20', '--max-time', '90', '--retry', '3',
+                 '--retry-max-time', '120', '--output', archive, '--', PLUGINVAL_URL], timeout=220)
+        require(digest(archive) == PLUGINVAL_ARCHIVE_SHA256, 'Pinned pluginval archive checksum mismatch')
+        safe_extract_zip(archive, app.parent)
+        require(self.args.arch in subprocess.check_output(['lipo', '-archs', pluginval], text=True, timeout=120).split(),
+                'Pinned pluginval executable is missing the native architecture')
+        self.run('verify-pluginval', ['codesign', '--verify', '--deep', '--strict', app])
+        return pluginval
+
     def external_validation(self, bundle, fmt):
-        pluginval = self.root / 'pluginval-tool/pluginval.app/Contents/MacOS/pluginval'
-        if not pluginval.exists():
-            archive = self.root / 'pluginval.zip'
-            with urllib.request.urlopen('https://github.com/Tracktion/pluginval/releases/download/v1.0.4/pluginval_macOS.zip', timeout=120) as response, archive.open('xb') as output:
-                shutil.copyfileobj(response, output)
-            require(digest(archive) == '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f', "Qualification invariant: digest(archive) == '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f'")
-            safe_extract_zip(archive, self.root / 'pluginval-tool')
-            require(self.args.arch in subprocess.check_output(['lipo', '-archs', pluginval], text=True, timeout=120).split(), "Qualification invariant: self.args.arch in subprocess.check_output(['lipo', '-archs', pluginval], text=True).split()")
-            self.run('verify-pluginval', ['codesign', '--verify', '--deep', '--strict', self.root / 'pluginval-tool/pluginval.app'])
+        pluginval = self.prepare_pluginval()
         # Keep the complete strictness-10 stress campaign. Its child auval can
         # be quiet longer than the default 30-second inactivity watchdog.
         self.report['pluginval_inactivity_timeout_ms'] = 120000
@@ -519,7 +531,7 @@ class Campaign(PublicInfrastructure):
                      timeout=360, expected=None, login=True)
             debugger_reproduced = pluginval_debugger_reproduced(self.root)
         self.report.setdefault('external_validators', {})[fmt] = {
-            'pluginval_archive_sha256': '3c4c533bda0c5059eea3ddaea752d757ee2025041f0f47e6bcb0e87f6082b29f',
+            'pluginval_archive_sha256': PLUGINVAL_ARCHIVE_SHA256,
             'pluginval_binary_sha256': digest(pluginval), 'pluginval_exit_code': code,
             'pluginval_version': '1.0.4',
             'strictness': 10, 'repeat': 2, 'gui_tests': True,

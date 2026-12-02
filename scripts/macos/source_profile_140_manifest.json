@@ -120,7 +120,7 @@
     ],
     "scripts/macos/ci.py": [
       null,
-      "100644 blob dfb97d5f980be2995d5943abd43b3922e59e04a7"
+      "100644 blob 6cb1945355aff0485ca699ad4e6bf40088682b06"
     ],
     "scripts/macos/cutoff/CutoffParameterTests.cpp": [
       null,
@@ -172,7 +172,7 @@
     ],
     "scripts/macos/test_ci.py": [
       null,
-      "100644 blob b63896fba27294392e9217a479435d3aa36a6dd3"
+      "100644 blob a269b04a4fc2c1276c002d80434ad9d5b756a744"
     ],
     "scripts/macos/test_package_release_candidate.py": [
       null,
