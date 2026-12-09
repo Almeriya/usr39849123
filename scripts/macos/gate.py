@@ -19,6 +19,7 @@ FOCUSED_REGRESSIONS = {
     ('x86_64', 'tsan'): {
         'SwaraXTSequencerMidi-post-render': 'SwaraXTSequencerMidiTests',
         'SwaraXTDualSvfDormancyTests': 'SwaraXTDualSvfDormancyTests',
+        'SwaraXTWorkflowTests': 'SwaraXTWorkflowTests',
     },
 }
 

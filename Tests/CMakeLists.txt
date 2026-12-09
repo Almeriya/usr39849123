@@ -922,6 +922,11 @@ swaraxt_enable_warnings(SwaraXTParityDump)
 swaraxt_configure_shruthi_target(SwaraXTParityDump)
 swaraxt_enable_avrlib_hd_voice(SwaraXTParityDump)
 swaraxt_add_plugin_console_test(SwaraXTWorkflowTests Sequencer/WorkflowTestsMain.cpp)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64"
+        AND CMAKE_CXX_FLAGS MATCHES "(^|[ \t])-fsanitize=thread([ \t]|$)")
+    # The hosted Intel TSan replay took 246 seconds, mostly encoding the 80 GUI snapshots.
+    set_tests_properties(SwaraXTWorkflowTests PROPERTIES TIMEOUT 450)
+endif()
 swaraxt_add_plugin_console_test(SwaraXTPlaybackRegressionTests Sequencer/PlaybackRegressionTestsMain.cpp)
 
 add_executable(SwaraXTFirmwareParameterTests

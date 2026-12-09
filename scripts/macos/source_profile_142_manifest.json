@@ -118,10 +118,10 @@
       ]
     },
     "Tests/CMakeLists.txt": {
-      "reason": "Retain Apple targets, linker scoping, native test sharing and qualified Intel TSan timeouts alongside upstream HD, solver and rate conversion registrations.",
+      "reason": "Retain Apple targets, linker scoping, native test sharing and qualified Intel TSan timeouts alongside upstream HD, solver and rate conversion registrations. Allow 450 seconds only for the measured Intel macOS TSan WorkflowTests case. Preserve the test and both full shards.",
       "entries": [
         "100644 blob 8c97ca221b6740944c11ff860f6f67ca629c63df",
-        "100644 blob 27a621d9bbce62436add150c32adf5dd0b9b21d8"
+        "100644 blob 5f43f78c19452a29304fbfedf54551bd880c9eca"
       ]
     },
     "Tests/DspBoard/GuiTests.cpp": {
@@ -230,10 +230,10 @@
       ]
     },
     "scripts/macos/ci.py": {
-      "reason": "Require production Variant D, shipping identity, recursive pins and native latency. Verify the source profile\u2019s complete arithmetic checksum inventory against compiled candidate inputs. Keep the 66-case native comparison and add Mixer Out GUI and Conditioning authority to both focused Release jobs.",
+      "reason": "Require production Variant D, shipping identity, recursive pins and native latency. Verify the source profile\u2019s complete arithmetic checksum inventory against compiled candidate inputs. Keep the 66-case native comparison and add Mixer Out GUI and Conditioning authority to both focused Release jobs. Retain verbose focused CTest evidence of the Intel WorkflowTests timeout and execution.",
       "entries": [
         null,
-        "100644 blob 4e358637d4295e848a2fcc9e259e11ff9bd828f4"
+        "100644 blob 8ae83839f8c622d6f4e78f91391eb9310dac891d"
       ]
     },
     "scripts/macos/cutoff/CutoffParameterTests.cpp": {
@@ -251,10 +251,10 @@
       ]
     },
     "scripts/macos/gate.py": {
-      "reason": "Bind evidence to the exact candidate and review manifest and require native latency alongside historical validation requirements. Verify the complete focused Release inventory including the added Mixer Out and Conditioning checks.",
+      "reason": "Bind evidence to the exact candidate and review manifest and require native latency alongside historical validation requirements. Verify the complete focused Release inventory including the added Mixer Out and Conditioning checks. Require WorkflowTests in the exact Intel TSan focused inventory without changing the full shard or gate.",
       "entries": [
         null,
-        "100644 blob 7fb35248004f64c68b855d19cb741b6e6e43edfe"
+        "100644 blob 6427c96c0f66520868bc051a43175c1697087df3"
       ]
     },
     "scripts/macos/infrastructure.py": {
@@ -363,10 +363,10 @@
       ]
     },
     "scripts/macos/test_source_profile_142.py": {
-      "reason": "Verify published donor identity, exact reviewed inventory, recursive pins, protected source including Classic OTA evaluation, and exact host latency evidence. Reject unauthorized modifications to the newly reviewed Mixer Out GUI test.",
+      "reason": "Verify published donor identity, exact reviewed inventory, recursive pins, protected source including Classic OTA evaluation, and exact host latency evidence. Reject unauthorized modifications to the newly reviewed Mixer Out GUI test. Reject unauthorized modifications to the newly reviewed CTest timeout policy.",
       "entries": [
         null,
-        "100644 blob 90bae4754d444f76664d90bc81e050b31c8fa9f9"
+        "100644 blob 69b61e7e564180eafca3d058489985c644b5cd65"
       ]
     },
     "scripts/macos/tsan_shards.py": {

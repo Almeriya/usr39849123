@@ -227,9 +227,12 @@ class Campaign(PublicInfrastructure):
         self.run('build-focused', ['cmake','--build',build,'--target',*cases.values(),'--parallel','2'],
                  timeout=7200)
         junit = self.root / 'ctest.xml'
-        self.run('ctest-focused', ['ctest','--test-dir',build,'--output-on-failure','--no-tests=error',
+        ctest = ['ctest','--test-dir',build,'--output-on-failure','--no-tests=error',
                  '--test-output-size-passed','16777216','--output-junit',junit,
-                 '-R','^('+'|'.join(map(re.escape, cases))+')$'], timeout=3000)
+                 '-R','^('+'|'.join(map(re.escape, cases))+')$']
+        if 'SwaraXTWorkflowTests' in cases:
+            ctest.append('--verbose')
+        self.run('ctest-focused', ctest, timeout=3000)
         inspect_focused_ctest(junit, cases)
         if regression is None:
             self.native_reference()
