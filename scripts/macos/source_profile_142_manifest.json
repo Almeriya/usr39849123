@@ -13,10 +13,10 @@
   },
   "reviewed_changes": {
     ".github/workflows/macos-qualification.yml": {
-      "reason": "Keep the previous Xcode 16.4 native matrix and scoped retry. Verify canonical release and exact source on controls and use 1.4.2 exact-SHA branches and QA names.",
+      "reason": "Keep the Xcode 16.4 native matrix, official tag, exact-SHA and evidence controls. Run full Universal qualification without building QA installer, manual ZIP or corresponding-source packages.",
       "entries": [
         null,
-        "100644 blob 9bd72d9f73f30692a56629f77644ce743f4c65bf"
+        "100644 blob db848eb1057b9b30128fbb461b892554b667a68d"
       ]
     },
     "CMakeLists.txt": {
@@ -38,6 +38,13 @@
       "entries": [
         "100644 blob e75fcdf96abb618eebee0a92170e44062b768d56",
         "100644 blob 03cdfe1f836f90f84b1c0930d60e1fd711259ad6"
+      ]
+    },
+    "Source/Engine/Filter/Circuit/Ir3109Pole.h": {
+      "reason": "Native ARM64 matched-operand replay identifies fused TPT integrator rounding. Function-local separate rounding in evaluateStage restored all 44,100 Test G binary32 samples to the Linux and Intel reference in the controlled native replay.",
+      "entries": [
+        "100644 blob 9c3469c6c25cacca22afd1040070586915e923b0",
+        "100644 blob eb0485d9c4eabe0db74cc5d1192b63ac657c2291"
       ]
     },
     "Source/Engine/SampleRate/HostResampler.cpp": {
@@ -216,10 +223,10 @@
       ]
     },
     "scripts/macos/ci.py": {
-      "reason": "Require production Variant D and shipping identity options, exact recursive dependency pins and actual host latency while preserving build, GUI, sanitizer and report flows.",
+      "reason": "Require production Variant D, shipping identity, recursive pins and native latency. Verify the source profile\u2019s complete arithmetic checksum inventory against compiled candidate inputs.",
       "entries": [
         null,
-        "100644 blob 685b237fc87087ef14515b96783886ab342d2150"
+        "100644 blob c192d3ce63946f19493cb27e8982df1d6d5a169c"
       ]
     },
     "scripts/macos/cutoff/CutoffParameterTests.cpp": {
@@ -314,10 +321,10 @@
       ]
     },
     "scripts/macos/source_profile_142.py": {
-      "reason": "Verify the official published tag before hosted qualification and require exact donor, prior Mac, reviewed blob and dependency provenance.",
+      "reason": "Verify the published release and require exact donor, prior Mac, reviewed blob and dependency provenance, including the scoped ARM64 OTA rounding correction.",
       "entries": [
         null,
-        "100644 blob 58259121fd511c0a361e21ef056b013fe94d4628"
+        "100644 blob 17177bcd1fa5766c6af662e62b1d77ffc038f5bc"
       ]
     },
     "scripts/macos/test_ci.py": {
@@ -349,10 +356,10 @@
       ]
     },
     "scripts/macos/test_source_profile_142.py": {
-      "reason": "Check published donor identity, exact reviewed inventory, recursive pins, protected source and exact host latency evidence.",
+      "reason": "Verify published donor identity, exact reviewed inventory, recursive pins, protected source including Classic OTA evaluation, and exact host latency evidence.",
       "entries": [
         null,
-        "100644 blob ab295b037c166d6fda247e4c374d2372513849a3"
+        "100644 blob 9753750609d90e35f323511b8ac9e3a4a14e573b"
       ]
     },
     "scripts/macos/tsan_shards.py": {

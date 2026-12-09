@@ -268,6 +268,7 @@ jobs:
       env:
         RUNNER_ENVIRONMENT: ${{ runner.environment }}
     - name: Build and validate unnotarized 1.4.2 ZIP/PKG and corresponding source
+      if: env.EXECUTION_MODE != 'full'
       shell: bash
       run: python3 scripts/macos/package_release_candidate.py --repo-root "$GITHUB_WORKSPACE" --candidate-dir "$RUNNER_TEMP/swara-universal/unsigned-universal"
         --juce-dir "$RUNNER_TEMP/swara-universal/JUCE" --source-sha "$REVIEWED_SHA" --version 1.4.2 --output-dir "$RUNNER_TEMP/swara-universal/packages"
@@ -287,7 +288,7 @@ jobs:
           ${{ runner.temp }}/swara-universal/packages/package-qa-manifest.json
 
           '
-      if: always()
+      if: always() && env.EXECUTION_MODE != 'full'
     - name: Public unnotarized QA distribution packages
       if: '!cancelled() && steps.scan-5.outcome == ''success'''
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
