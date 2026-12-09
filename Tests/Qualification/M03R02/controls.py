@@ -20,6 +20,7 @@ set_source_files_properties("${CMAKE_SOURCE_DIR}/Source/Engine/SwaraXtEngine.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 '''
 PRAGMA = '#pragma clang fp contract(off)'
+FEEDBACK_CANDIDATE = '3e601efd35e65dea4f036201af4220a051e9ddbd'
 GROUPS = {
     'board': (CORE, ('float process(float input, int iterations) noexcept',)),
     'coupling': (CORE, ('double previewLow(double x) const noexcept',
@@ -98,7 +99,13 @@ def controls(root, source, binary):
         return outcome['matches_pinned'] and not failures and run.returncode==0
 
     try:
-        if replay('engine', {CM:inputs[CM] + ENGINE_CONTROL}):
+        if os.environ.get('SWARAXT_R02_FEEDBACK_ONLY') == '1':
+            workspace = Path(os.environ['GITHUB_WORKSPACE'])
+            feedback = subprocess.check_output(['git','show',f'{FEEDBACK_CANDIDATE}:{CORE}'],
+                                               cwd=workspace,text=True,timeout=60)
+            replay('feedback', {CORE:feedback})
+            outcomes['feedback']['production_candidate'] = FEEDBACK_CANDIDATE
+        elif replay('engine', {CM:inputs[CM] + ENGINE_CONTROL}):
             names = tuple(GROUPS)
             for name in ('ota', 'board', 'coupling'):
                 if replay(name, scoped_groups(inputs, (name,))):
