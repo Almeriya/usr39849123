@@ -29,7 +29,7 @@ class Mac142SourceProfileTests(unittest.TestCase):
     def test_production_reference_and_qualification_mutations_are_rejected(self):
         for path in ('Source/Engine/SwaraXtEngine.cpp', 'Source/Engine/SampleRate/PolyphaseFirResampler.h',
                      'Source/Engine/Filter/Circuit/Ir3109Pole.h',
-                     'Tests/Parity/SelectedAudioGoldens.h', 'scripts/macos/gate.py',
+                     'Tests/Parity/SelectedAudioGoldens.h', 'Tests/DspBoard/GuiTests.cpp', 'scripts/macos/gate.py',
                      'third_party/shruthi-1'):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 validate_tree(self.before, {**self.after, path: '100644 blob substituted'}, self.manifest)

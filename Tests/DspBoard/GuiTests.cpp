@@ -2,6 +2,7 @@
 #include <JuceHeader.h>
 #include "Plugin/PluginEditor.h"
 #include "Ui/SwaraXtBoardPanel.h"
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -53,6 +54,59 @@ void snapshot(SwaraXtAudioProcessorEditor& editor,const juce::String& name)
     juce::PNGImageFormat format;
     require(stream.openedOk() && format.writeImageToStream(editor.createComponentSnapshot(editor.getLocalBounds()),stream),"GUI snapshot");
 }
+void checkMixerSteps(SwaraXtAudioProcessor& p, juce::Slider& slider)
+{
+    auto& parameter = *p.getApvts().getParameter(IDs::postMixer);
+    const auto& range = parameter.getNormalisableRange();
+    const auto* raw = p.getApvts().getRawParameterValue(IDs::postMixer);
+    require(parameter.getParameterID() == IDs::postMixer && parameter.getVersionHint() == 1,
+            "Mixer Out preserves original parameter identity");
+    require(range.start == -18.0f && range.end == 0.0f && range.interval == 0.1f
+                && range.skew == 1.0f && parameter.getDefaultValue() == 1.0f,
+            "Mixer Out preserves parameter range and default");
+
+    const auto checkStep = [&](int tenths, const char* message) {
+        const double nominal = tenths / 10.0;
+        const auto legal = range.snapToLegalValue(static_cast<float>(nominal));
+        // The entire range is within 1.15e-6 dB for the observed binary32 rounding paths.
+        constexpr double toleranceDb = 2.0e-6;
+        const auto matches = [&](double value) {
+            return std::abs(value - nominal) <= toleranceDb && std::abs(value - legal) <= toleranceDb;
+        };
+        require(matches(raw->load()) && matches(slider.getValue()), message);
+    };
+
+    for (int tenths = -180; tenths <= 0; ++tenths)
+    {
+        slider.setValue(tenths / 10.0, juce::sendNotificationSync);
+        checkStep(tenths, "Mixer Out GUI writes every legal step");
+    }
+    for (int tenths = -180; tenths <= 0; ++tenths)
+    {
+        set(p, IDs::postMixer, tenths / 10.0f);
+        checkStep(tenths, "Mixer Out reflects automation at every legal step");
+    }
+
+    slider.setValue(-3.0, juce::sendNotificationSync);
+    const auto now = juce::Time::getCurrentTime();
+    const auto point = slider.getLocalBounds().toFloat().getCentre();
+    slider.mouseDoubleClick({ juce::Desktop::getInstance().getMainMouseSource(), point, {},
+                              0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &slider, &slider, now, point, now, 2, false });
+    checkStep(0, "Mixer Out double-click resets the original parameter to 0 dB");
+
+    const juce::TemporaryFile fixture(".swaraxtpreset");
+    const auto file = fixture.getFile();
+    const auto name = file.getFileNameWithoutExtension();
+    p.setUserPresetDirectoryForTests(file.getParentDirectory());
+    juce::String error;
+    set(p, IDs::postMixer, -6.5f);
+    require(p.saveUserPreset(name, true, error), "Mixer Out fixture preset saves");
+    slider.setValue(-3.0, juce::sendNotificationSync);
+    require(p.loadPresetEntry({ name, file, -1, false }, error), "Mixer Out fixture preset loads");
+    checkStep(-65, "Mixer Out restores the saved preset value into the GUI");
+    set(p, IDs::postMixer, -3.0f);
+    std::cout << "Mixer Out: 181 steps in both directions, double-click reset and preset reload PASS\n";
+}
 void testEditor()
 {
     SwaraXtAudioProcessor p;p.prepareToPlay(48000,512);
@@ -69,9 +123,29 @@ void testEditor()
             "Mixer Out preserves range and double-click reset");
     set(p, IDs::postMixer, -6.5f);
     require(std::abs(mixerOut.getValue() + 6.5) < 1e-6, "Mixer Out follows original automation");
+    auto& parameter = *p.getApvts().getParameter(IDs::postMixer);
+    const auto& range = parameter.getNormalisableRange();
+    const auto* raw = p.getApvts().getRawParameterValue(IDs::postMixer);
+    const auto expected = range.snapToLegalValue(-3.0f);
+    const auto matchesWrite = [expected](float value) {
+        // The native ARM64 JUCE snap differs from -3 dB by one binary32 ULP.
+        constexpr float oneUlpAtMinus3Db = 0x1p-22f;
+        return std::abs(value + 3.0f) <= oneUlpAtMinus3Db
+            && std::abs(value - expected) <= oneUlpAtMinus3Db;
+    };
+    require(!matchesWrite(raw->load()), "Mixer Out write check rejects an unchanged parameter");
+    require(!matchesWrite(range.snapToLegalValue(-3.1f)) && !matchesWrite(range.snapToLegalValue(-2.9f)),
+            "Mixer Out write check rejects both adjacent steps");
+    const auto parametersBeforeWrite = values(p);
     mixerOut.setValue(-3.0, juce::sendNotificationSync);
-    require(p.getApvts().getRawParameterValue(IDs::postMixer)->load() == -3.0f,
+    require(matchesWrite(raw->load()) && parameter.getValue() == parameter.convertTo0to1(-3.0f),
             "Mixer Out writes the original parameter");
+    const auto parametersAfterWrite = values(p);
+    for (size_t i = 0; i < parametersBeforeWrite.size(); ++i)
+        if (static_cast<int>(i) != parameter.getParameterIndex())
+            require(parametersBeforeWrite[i] == parametersAfterWrite[i], "Mixer Out leaves other parameters unchanged");
+    std::cout << "Mixer Out: stale value and adjacent step negative controls PASS\n";
+    checkMixerSteps(p, mixerOut);
     require(panel.fxCombo().getNumItems()==17,"complete parameter-derived FX choice list");
     require(!panel.control1().isVisible()&&!panel.control2().isVisible(),"Off hides FX controls");
     for(auto skin:{ui::SkinId::pastel,ui::SkinId::midnightGold,ui::SkinId::neonCobalt,ui::SkinId::jungle,ui::SkinId::rossocorsa})
@@ -136,6 +210,10 @@ void testEditor()
         SwaraXtAudioProcessorEditor recreated(restored);
         recreated.setBoardEditorViewForTests(true);
         require(recreated.boardPanelForTests().fxCombo().getSelectedItemIndex()==15,"recreated editor restores FX with Classic filter");
+        const auto& restoredMixer = recreated.mainPanelForTests().mixerOutForTests().slider();
+        require(std::abs(restoredMixer.getValue() + 3.0) < 1e-6
+                    && std::abs(restored.getApvts().getRawParameterValue(IDs::postMixer)->load() + 3.0f) < 1e-6f,
+                "Mixer Out restores the project state into the recreated editor");
     }
     require(values(restored)==before,"editor recreation preserves all parameters");
     std::cout<<"FX GUI: 5 skins x 3 sizes x 17 effects, fixed legacy modes, context, looper switch, view/state isolation PASS\n";

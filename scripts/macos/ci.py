@@ -219,11 +219,10 @@ class Campaign(PublicInfrastructure):
         self.save()
 
     def focused(self, juce):
-        from gate import FOCUSED_REGRESSIONS, inspect_focused_ctest
-        from native_reference import TESTS
+        from gate import FOCUSED_RELEASE_TESTS, FOCUSED_REGRESSIONS, inspect_focused_ctest
         regression = FOCUSED_REGRESSIONS.get((self.args.arch, self.args.profile))
         require(regression or self.args.profile == 'Release', 'Unknown focused profile')
-        cases = regression or {name: name for name in (*TESTS, 'SwaraXTFirmwareParameterTests')}
+        cases = regression or {name: name for name in FOCUSED_RELEASE_TESTS}
         build, _ = self.configure(juce)
         self.run('build-focused', ['cmake','--build',build,'--target',*cases.values(),'--parallel','2'],
                  timeout=7200)

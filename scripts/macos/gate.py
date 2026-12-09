@@ -12,6 +12,7 @@ from pluginval_evidence import verify_pluginval
 from policy import require, digest, owned_path, JUCE_SHA, SDK_SHA, SEAL, verify_actual_host_output
 from source_profile_142 import compare_source
 
+FOCUSED_RELEASE_TESTS = (*TESTS, 'SwaraXTFirmwareParameterTests', 'SwaraBoardGuiTests', 'SwaraXTConditioningTests')
 FOCUSED_REGRESSIONS = {
     ('arm64', 'tsan'): {'SwaraXTClassicDcBypassDifferential': 'SwaraXTClassicDcBypassDifferential'},
     ('x86_64', 'Debug'): {'SwaraXTDualSvfGuiTests': 'SwaraXTDualSvfGuiTests'},
@@ -159,7 +160,7 @@ def evaluate(root, args):
                     results[name]['matches_released_linux'] is True for name,count in TESTS.items()),
                     'Incomplete released 66-case audio comparison')
             if data['stage']=='focused':
-                inspect_focused_ctest(report_path.parent/'ctest.xml', set(TESTS)|{'SwaraXTFirmwareParameterTests'})
+                inspect_focused_ctest(report_path.parent/'ctest.xml', FOCUSED_RELEASE_TESTS)
         found[key] = data
     require(set(found) == expected, 'Failed, missing, skipped or cancelled required stage')
     universal = found.get(('universal', 'x86_64', 'Release'))

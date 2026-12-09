@@ -124,6 +124,13 @@
         "100644 blob 27a621d9bbce62436add150c32adf5dd0b9b21d8"
       ]
     },
+    "Tests/DspBoard/GuiTests.cpp": {
+      "reason": "Verify Mixer Out against the legal JUCE step and the measured one-ULP ARM64 representation. Cover both directions at all 181 steps, adjacent and stale values, reset, preset and project state.",
+      "entries": [
+        "100644 blob b18d81a63910ae46ec175e4e09c62f85a2450e2d",
+        "100644 blob 9a823eab731398ee95c82aba7fb1fdad9ccbf93c"
+      ]
+    },
     "Tests/GuiSync/DualSvfGuiTestsMain.cpp": {
       "reason": "Keep the native Cocoa peer and wait for both modal destruction and selector cancellation while retaining upstream persistent filter-quality tests.",
       "entries": [
@@ -223,10 +230,10 @@
       ]
     },
     "scripts/macos/ci.py": {
-      "reason": "Require production Variant D, shipping identity, recursive pins and native latency. Verify the source profile\u2019s complete arithmetic checksum inventory against compiled candidate inputs.",
+      "reason": "Require production Variant D, shipping identity, recursive pins and native latency. Verify the source profile\u2019s complete arithmetic checksum inventory against compiled candidate inputs. Keep the 66-case native comparison and add Mixer Out GUI and Conditioning authority to both focused Release jobs.",
       "entries": [
         null,
-        "100644 blob c192d3ce63946f19493cb27e8982df1d6d5a169c"
+        "100644 blob 4e358637d4295e848a2fcc9e259e11ff9bd828f4"
       ]
     },
     "scripts/macos/cutoff/CutoffParameterTests.cpp": {
@@ -244,10 +251,10 @@
       ]
     },
     "scripts/macos/gate.py": {
-      "reason": "Bind evidence to the exact candidate and review manifest and require native latency alongside historical validation requirements.",
+      "reason": "Bind evidence to the exact candidate and review manifest and require native latency alongside historical validation requirements. Verify the complete focused Release inventory including the added Mixer Out and Conditioning checks.",
       "entries": [
         null,
-        "100644 blob f4fa3fbad9f8e4109406420c184aaa3faa21f176"
+        "100644 blob 7fb35248004f64c68b855d19cb741b6e6e43edfe"
       ]
     },
     "scripts/macos/infrastructure.py": {
@@ -356,10 +363,10 @@
       ]
     },
     "scripts/macos/test_source_profile_142.py": {
-      "reason": "Verify published donor identity, exact reviewed inventory, recursive pins, protected source including Classic OTA evaluation, and exact host latency evidence.",
+      "reason": "Verify published donor identity, exact reviewed inventory, recursive pins, protected source including Classic OTA evaluation, and exact host latency evidence. Reject unauthorized modifications to the newly reviewed Mixer Out GUI test.",
       "entries": [
         null,
-        "100644 blob 9753750609d90e35f323511b8ac9e3a4a14e573b"
+        "100644 blob 90bae4754d444f76664d90bc81e050b31c8fa9f9"
       ]
     },
     "scripts/macos/tsan_shards.py": {
