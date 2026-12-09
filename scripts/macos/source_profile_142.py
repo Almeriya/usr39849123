@@ -7,7 +7,7 @@ import subprocess
 from urllib.request import urlopen
 
 from policy import HOST_ARITHMETIC, JUCE_SHA, PRODUCT_VERSION, PRODUCTION_PARITY, digest, git_tree, require
-from source_profile_140 import SOURCE_EXCEPTIONS
+from source_profile_140 import SOURCE_EXCEPTIONS as MAC140_SOURCE_EXCEPTIONS
 
 DONOR_SHA = '3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5'
 DONOR_TREE = '3bfffc2acb240c9fe28eb437b171da9ddd4b15ed'
@@ -16,6 +16,8 @@ MAC_PORT_TREE = '69dc250d98e07090e2af1ea80dffcbfd54e64617'
 UPSTREAM = 'https://github.com/montronedsp/SWARAXT.git'
 MANIFEST = Path(__file__).with_name('source_profile_142_manifest.json')
 MANIFEST_PATH = 'scripts/macos/source_profile_142_manifest.json'
+HALFBAND_SOURCE = 'Source/Engine/SampleRate/PolyphaseHalfband2x.h'
+SOURCE_EXCEPTIONS = MAC140_SOURCE_EXCEPTIONS | {HALFBAND_SOURCE}
 SUBMODULE_PINS = {
     'third_party/shruthi-1': '56bfe78a27cd7430ab4531439d4efc2834353b17',
     'third_party/shruthi-1/avrlib': 'af7266e5b48ae20c0f83d4352c75c1068545cffc',
@@ -89,7 +91,8 @@ def compare_source(source, checkout_sha, base_sha):
             'qualified_mac_sha': MAC_PORT_SHA, 'qualified_mac_tree': MAC_PORT_TREE,
             'manifest_sha256': digest(MANIFEST), 'source_profile': 'SWARAXT_1_4_2_MAC_PARITY',
             'production_parity': PRODUCTION_PARITY,
-            'host_arithmetic_source_sha256': {path: digest(source / path) for path in HOST_ARITHMETIC},
+            'host_arithmetic_source_sha256': {path: digest(source / path)
+                                              for path in (*HOST_ARITHMETIC, HALFBAND_SOURCE)},
             'version': PRODUCT_VERSION}
 
 

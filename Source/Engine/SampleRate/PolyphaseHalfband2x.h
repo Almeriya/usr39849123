@@ -85,6 +85,10 @@ private:
 
     static double apply(double input, Branch& state, const Branch& coefficients, int count) noexcept
     {
+#if defined(__APPLE__) && defined(__clang__) && defined(__arm64__)
+        // Preserve the separate binary64 rounding in the Variant D allpass recurrence.
+#pragma clang fp contract(off)
+#endif
         for (int section = 0; section < count; ++section)
         {
             const auto i = static_cast<std::size_t>(section);

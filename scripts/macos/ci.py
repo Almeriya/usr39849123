@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from login_context import run_login
 from policy import (require, hosted_root, owned_path, run_process, compare_public, files_manifest,
                     check_bundle, safe_extract_zip, safe_extract_tar, revision, SEAL, SDK_SHA,
-                    HOST_ARITHMETIC, PRODUCTION_PARITY, REPOSITORY, REPOSITORY_PRIVATE,
+                    PRODUCTION_PARITY, REPOSITORY, REPOSITORY_PRIVATE,
                     verify_actual_host_output)
 from infrastructure import PublicInfrastructure
 from dependency_overlay import apply as apply_dependency_overlay
@@ -316,10 +316,10 @@ class Campaign(PublicInfrastructure):
                 compiled[str(path)] = digest(path)
         for path in [SOURCE / 'Source/Tuning/RealFromChars.h', *(SOURCE / 'third_party/fast_float').rglob('*.h')]:
             compiled[str(path)] = digest(path)
-        for relative in HOST_ARITHMETIC:
+        for relative, expected in self.report['source_parity']['host_arithmetic_source_sha256'].items():
             path = SOURCE / relative
             compiled[str(path)] = digest(path)
-            require(compiled[str(path)] == self.report['source_parity']['host_arithmetic_source_sha256'][relative],
+            require(compiled[str(path)] == expected,
                     'Host arithmetic source differs from reviewed checkout')
         compiled_manifest = {'checkout_sha': self.report['source_sha'], 'files': compiled,
                              'actual_parser_source_sha256': digest(SOURCE / 'Source/Tuning/TuningTable.cpp'),
