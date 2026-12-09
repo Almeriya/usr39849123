@@ -5,10 +5,33 @@
 #include "Ui/SwaraXtBoardPanel.h"
 #include "Ui/SwaraXtText.h"
 #include "Ui/SwaraXtLookAndFeel.h"
+#include <chrono>
 #include <cstdio>
+#include <string>
 #include <filesystem>
 
 namespace {
+using Clock = std::chrono::steady_clock;
+const auto started = Clock::now();
+struct Stage {
+    explicit Stage(std::string phase) : name(std::move(phase)), begin(Clock::now()) {
+        std::fprintf(stderr, "WORKFLOW %.6f BEGIN %s\n", seconds(begin - started), name.c_str());
+        std::fflush(stderr);
+    }
+    ~Stage() {
+        const auto now = Clock::now();
+        std::fprintf(stderr, "WORKFLOW %.6f END %s %.6f\n", seconds(now - started), name.c_str(), seconds(now - begin));
+        std::fflush(stderr);
+    }
+    static double seconds(Clock::duration d) { return std::chrono::duration<double>(d).count(); }
+    const std::string name;
+    const Clock::time_point begin;
+};
+template <typename Function>
+auto measure(const char* name, Function fn) {
+    const Stage stage(name);
+    return fn();
+}
 int failures = 0;
 void check(bool ok, const char* message) { if (!ok) { ++failures; std::printf("FAIL: %s\n", message); } }
 void set(SwaraXtAudioProcessor& p, const char* id, float value) {
@@ -21,6 +44,7 @@ bool same(const swaraxt::SequenceSnapshot& a, const swaraxt::SequenceSnapshot& b
         && a.grooveTemplate == b.grooveTemplate && a.arpPattern == b.arpPattern;
 }
 void engineMatches(SwaraXtAudioProcessor& p) {
+    const Stage stage("engine-sync");
     juce::AudioBuffer<float> audio(2, 128); juce::MidiBuffer midi;
     p.processBlock(audio, midi);
     auto state = p.sequenceState().snapshot();
@@ -33,11 +57,13 @@ void engineMatches(SwaraXtAudioProcessor& p) {
     }
 }
 void lockChecks(const juce::File& output) {
-    SwaraXtAudioProcessor p;
-    p.prepareToPlay(48000, 128);
+    const Stage stage("lock-checks-and-destruction");
+    auto processor = measure("lock-processor-construction", [] { return std::make_unique<SwaraXtAudioProcessor>(); });
+    auto& p = *processor;
+    measure("lock-processor-prepare", [&] { p.prepareToPlay(48000, 128); });
     p.setUserPresetDirectoryForTests(output.getChildFile("presets"));
     juce::String error;
-    check(p.saveUserPreset("Workflow", true, error), "save workflow fixture");
+    measure("preset-fixture", [&] { check(p.saveUserPreset("Workflow", true, error), "save workflow fixture"); });
     SwaraXtAudioProcessor::PresetEntry user { "Workflow", output.getChildFile("presets/Workflow.swaraxtpreset"), -1, false };
     const std::array<float, 9> values {2, 173, 39, 1, 71, 3, 15, 4, 9};
     for (size_t i = 0; i < values.size(); ++i) set(p, swaraxt::sequenceParameterIds[i], values[i]);
@@ -48,7 +74,7 @@ void lockChecks(const juce::File& output) {
     pattern = p.sequenceState().snapshot();
     check(get(p, swaraxt::IDs::arpPattern) == pattern.arpPattern,
           "lock fixture starts with coherent APVTS and sequencer ARP authority");
-    p.setSequenceLocked(true);
+    measure("sequence-lock", [&] { p.setSequenceLocked(true); });
     auto preserved = [&] {
         check(p.sequenceLocked(), "preset does not disable lock");
         check(same(pattern, p.sequenceState().snapshot()), "locked pattern/extended arp preserved");
@@ -59,15 +85,15 @@ void lockChecks(const juce::File& output) {
     for (int program : {1, swaraxt::kShruthiFactoryPresetStart,
                          swaraxt::kShruthiFactoryPresetStart + 28, swaraxt::kUserFactoryPresetStart}) {
         set(p, swaraxt::IDs::osc1Param, 113);
-        p.setCurrentProgram(program); preserved();
+        measure("factory-preset-restore", [&] { p.setCurrentProgram(program); }); preserved();
         check(get(p, swaraxt::IDs::osc1Param) != 113, "unrelated timbre changes while locked");
     }
-    check(p.loadPresetEntry(user, error), "locked user preset loads"); preserved();
+    measure("locked-user-preset-restore", [&] { check(p.loadPresetEntry(user, error), "locked user preset loads"); }); preserved();
     auto entries = p.getPresetEntries();
-    check(p.loadPresetEntry(entries[2], error), "GUI preset path loads"); preserved();
-    juce::MemoryBlock session; p.getStateInformation(session);
+    measure("browser-preset-restore", [&] { check(p.loadPresetEntry(entries[2], error), "GUI preset path loads"); }); preserved();
+    juce::MemoryBlock session; measure("state-serialize", [&] { p.getStateInformation(session); });
     p.setSequenceLocked(false); p.sequenceState().resetToDefault();
-    p.setStateInformation(session.getData(), static_cast<int>(session.getSize())); preserved();
+    measure("state-restore", [&] { p.setStateInformation(session.getData(), static_cast<int>(session.getSize())); }); preserved();
     check(p.saveUserPreset("Locked", true, error), "save musical preset while locked");
     juce::MemoryBlock saved; output.getChildFile("presets/Locked.swaraxtpreset").loadFileAsData(saved);
     auto xml = juce::AudioProcessor::getXmlFromBinary(saved.getData(), static_cast<int>(saved.getSize()));
@@ -75,12 +101,12 @@ void lockChecks(const juce::File& output) {
               && !xml->hasAttribute("randomNoteUpper"), "musical preset excludes workflow preferences");
     p.setSequenceLocked(false);
     check(p.randomNoteRange().lower == -24 && p.randomNoteRange().upper == 0, "random range persists across presets/session");
-    check(p.loadPresetEntry(user, error), "unlocked user preset loads");
+    measure("unlocked-user-preset-restore", [&] { check(p.loadPresetEntry(user, error), "unlocked user preset loads"); });
     check(!p.sequenceLocked() && !same(pattern, p.sequenceState().snapshot()), "lock off loads preset sequence normally");
     // Older sessions have no workflow property and must reset the preference.
     if (xml) {
         juce::MemoryBlock old; juce::AudioProcessor::copyXmlToBinary(*xml, old);
-        p.setSequenceLocked(true); p.setStateInformation(old.getData(), static_cast<int>(old.getSize()));
+        p.setSequenceLocked(true); measure("legacy-state-restore", [&] { p.setStateInformation(old.getData(), static_cast<int>(old.getSize())); });
         check(!p.sequenceLocked(), "old host session defaults lock off");
         check(p.randomNoteRange().lower == -12 && p.randomNoteRange().upper == 12, "old session defaults symmetric range");
     }
@@ -102,6 +128,7 @@ juce::Button* button(juce::Component& c, const juce::String& name) {
     return nullptr;
 }
 void randomChecks() {
+    const Stage stage("randomization");
     using State = swaraxt::SequenceState;
     using Kind = State::Randomize;
     State state; juce::Random rng(7254);
@@ -147,6 +174,7 @@ void randomChecks() {
     std::puts("All five randomizers: masks, bipolar ranges, boundaries and ties checked");
 }
 void textChecks() {
+    const Stage stage("font-and-text-measurement");
     swaraxt::ui::SwaraXtLookAndFeel lnf;
     using swaraxt::ui::TextRole;
     for (auto role : {TextRole::sectionHeader, TextRole::parameterLabel, TextRole::comboValue,
@@ -189,12 +217,25 @@ void textChecks() {
     }
 }
 void writeImage(SwaraXtAudioProcessorEditor& e, const juce::File& file, float scale = 1.0f) {
+    const Stage stage("image/" + file.getFileName().toStdString());
     juce::FileOutputStream stream(file); stream.setPosition(0); stream.truncate(); juce::PNGImageFormat png;
-    check(stream.openedOk() && png.writeImageToStream(e.createComponentSnapshot(e.getLocalBounds(), true, scale), stream), "render GUI evidence");
+    if (stream.openedOk()) {
+        const auto image = measure("snapshot", [&] { return e.createComponentSnapshot(e.getLocalBounds(), true, scale); });
+        check(measure("png-encoding-and-write", [&] { return png.writeImageToStream(image, stream); }), "render GUI evidence");
+    } else {
+        check(false, "render GUI evidence");
+    }
 }
 void uiChecks(const juce::File& output) {
-    SwaraXtAudioProcessor p; p.prepareToPlay(48000, 128);
-    SwaraXtAudioProcessorEditor e(p); e.setVisible(true);
+    const Stage stage("gui-and-destruction");
+    auto processor = measure("gui-processor-construction", [] { return std::make_unique<SwaraXtAudioProcessor>(); });
+    auto& p = *processor;
+    measure("gui-processor-prepare", [&] { p.prepareToPlay(48000, 128); });
+    auto editor = measure("gui-construction", [&] { return std::make_unique<SwaraXtAudioProcessorEditor>(p); });
+    auto& e = *editor;
+    e.setVisible(true);
+    {
+    const Stage interactions("editor-interactions");
     e.setModuleViewsForTests(false, true);
     for (const char* name : {"RANDOM NOTES", "RANDOM VELOCITY", "RANDOM EVENT", "RANDOM VALUE", "RANDOM SEQ"}) {
         auto* b = button(e, name); check(b && b->isVisible(), "random button visible");
@@ -217,6 +258,7 @@ void uiChecks(const juce::File& output) {
     }
     auto* lock = button(e, "LOCK"); check(lock != nullptr, "lock visible");
     if (lock) { lock->setToggleState(true, juce::dontSendNotification); lock->onClick(); check(p.sequenceLocked(), "lock button binding"); }
+    }
     for (auto skin : {swaraxt::ui::SkinId::pastel, swaraxt::ui::SkinId::midnightGold, swaraxt::ui::SkinId::neonCobalt,
                       swaraxt::ui::SkinId::jungle, swaraxt::ui::SkinId::rossocorsa}) {
         e.setSkinForTests(skin);
@@ -286,13 +328,18 @@ void uiChecks(const juce::File& output) {
     }
     swaraxt::ui::UiPreferences::saveManufacturerMark(savedMark);
     std::puts("UI: unified controls, lock, random actions, 17 FX choices; rendered 5 skins x 3 sizes x 2 modes and HiDPI");
+    measure("editor-destruction", [&] { editor.reset(); });
+    measure("gui-processor-destruction", [&] { processor.reset(); });
 }
 }
 int main(int argc, char** argv) {
-    juce::ScopedJuceInitialiser_GUI init;
+    const Stage runtime("main");
+    auto init = measure("juce-gui-init", [] { return std::make_unique<juce::ScopedJuceInitialiser_GUI>(); });
     const juce::File output(argc > 1 ? juce::String(argv[1]) : juce::File::getCurrentWorkingDirectory().getChildFile("workflow-smoke").getFullPathName());
     check(output.createDirectory().wasOk(), "create evidence directory");
     lockChecks(output); randomChecks(); textChecks(); uiChecks(output);
     std::printf("Workflow smoke: %s (%d failures)\n", failures ? "FAIL" : "PASS", failures);
+    std::fflush(stdout);
+    measure("juce-gui-shutdown", [&] { init.reset(); });
     return failures ? 1 : 0;
 }
