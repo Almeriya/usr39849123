@@ -61,6 +61,10 @@ replay() {
 }
 export SWARAXT_R02_RAW_FILE="$root/evidence/test-g.f32le"
 replay raw
+if [[ "${SWARAXT_R02_ARITHMETIC_CONTROLS:-0}" == 1 ]]; then
+    python -B "$diagnostic/controls.py" "$root" "$source" "$binary"
+    exit 0
+fi
 git -C "$GITHUB_WORKSPACE" diff "$raw_diagnostic" "$GITHUB_SHA" -- "$fixture" \
     Source/Engine/M03R02Trace.h Source/Engine/SwaraXtEngine.cpp Source/Engine/Filter/SwaraXtFilter.h \
     Source/Engine/Filter/Circuit/Ir3109BoardCore.h Source/Engine/Filter/Circuit/Ir3109Pole.h \

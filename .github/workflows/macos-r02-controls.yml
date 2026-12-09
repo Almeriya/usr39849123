@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: 2026 MontroneDSP
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: M03-R02 native ARM64 arithmetic controls
+run-name: SWARA XT M03-R02 controls ${{ github.sha }}
+on:
+  push:
+    branches: ['ci/m03-r02-controls/**']
+permissions:
+  contents: read
+jobs:
+  arm64-controls:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TEST_PLATFORM: mac-arm64
+      TEST_ARCH: arm64
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+      SWARAXT_R02_ARITHMETIC_CONTROLS: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify the native exact-SHA branch and install the pinned frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/ci/m03-r02-controls/$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = "$TEST_ARCH"
+          python -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+      - name: Compare one build with bounded arithmetic controls
+        shell: bash
+        run: bash Tests/Qualification/M03R02/run.sh
+      - name: Scan the synthetic Test G control evidence
+        if: success()
+        env:
+          SWARA_UPLOAD_PATHS: |
+            ${{ runner.temp }}/m03-r02/evidence/test-g*.f32le
+            ${{ runner.temp }}/m03-r02/evidence/*.json
+            ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
+        run: python -B scripts/macos/artifact_policy.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: r02-controls-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/m03-r02/evidence/test-g*.f32le
+            ${{ runner.temp }}/m03-r02/evidence/*.json
+            ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
+          if-no-files-found: error
+          retention-days: 7
