@@ -324,6 +324,7 @@ function(swaraxt_add_plugin_console_test target)
             JUCE_WEB_BROWSER=0
             JUCE_USE_CURL=0
             JUCE_VST3_CAN_REPLACE_VST2=0
+            SWARAXT_ENABLE_ISOLATED_TEST_PREFERENCES=1
     )
     target_link_libraries(${target}
         PRIVATE
@@ -347,6 +348,9 @@ function(swaraxt_add_plugin_console_test target)
         endif()
     endif()
 endfunction()
+
+swaraxt_add_plugin_console_test(SwaraXTHdSynthesisTests Synthesis/HdSynthesisTestsMain.cpp)
+target_compile_definitions(SwaraXTHdSynthesisTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1 SWARAXT_ENABLE_IDLE_CPU_TESTS=1)
 
 # Full live-engine regression (real processor + MIDI + filter + SRC).
 swaraxt_add_plugin_console_test(SwaraXTLiveEngineTests LiveEngine/LiveEngineTestsMain.cpp)
@@ -708,7 +712,7 @@ add_test(NAME SwaraXTUnitTests COMMAND SwaraXTTests)
 # Cutoff parameter-contract tests (production path via processInstrumentSample,
 # not the removed legacy processSample() cascade).
 add_executable(SwaraXTCutoffAuthorityTests Filter/CutoffAuthorityTests.cpp)
-target_include_directories(SwaraXTCutoffAuthorityTests PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+target_include_directories(SwaraXTCutoffAuthorityTests PRIVATE "${CMAKE_SOURCE_DIR}/Source" "${CMAKE_BINARY_DIR}/generated")
 swaraxt_enable_warnings(SwaraXTCutoffAuthorityTests)
 swaraxt_enable_warnings_as_errors(SwaraXTCutoffAuthorityTests)
 add_test(NAME SwaraXTCutoffAuthorityTests COMMAND SwaraXTCutoffAuthorityTests)
@@ -722,13 +726,13 @@ set_tests_properties(SwaraXTCutoffContractTests PROPERTIES TIMEOUT 60)
 
 add_executable(SwaraXTIR3109BoardTests Architecture/Ir3109BoardTests.cpp)
 target_compile_definitions(SwaraXTIR3109BoardTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1)
-target_include_directories(SwaraXTIR3109BoardTests PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+target_include_directories(SwaraXTIR3109BoardTests PRIVATE "${CMAKE_SOURCE_DIR}/Source" "${CMAKE_BINARY_DIR}/generated")
 swaraxt_enable_warnings(SwaraXTIR3109BoardTests)
 add_test(NAME SwaraXTIR3109BoardTests COMMAND SwaraXTIR3109BoardTests)
 
 foreach(solver_target IN ITEMS SwaraXTIR3109SolverTests SwaraXTIR3109SolverBench)
     add_executable(${solver_target} Filter/ProductionSolverTestsMain.cpp)
-    target_include_directories(${solver_target} PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+    target_include_directories(${solver_target} PRIVATE "${CMAKE_SOURCE_DIR}/Source" "${CMAKE_BINARY_DIR}/generated")
     target_compile_definitions(${solver_target} PRIVATE SWARAXT_ENABLE_IR3109_SOLVER_TESTS=1)
     swaraxt_enable_warnings(${solver_target})
     swaraxt_enable_warnings_as_errors(${solver_target})
@@ -819,6 +823,11 @@ add_test(NAME SwaraXTHostSrcExactParityTests COMMAND SwaraXTHostSrcExactParityTe
 swaraxt_add_plugin_console_test(SwaraXTDspFxIntegratedExactParityTests
     Parity/DspFxIntegratedExactParityTestsMain.cpp)
 target_include_directories(SwaraXTDspFxIntegratedExactParityTests PRIVATE "${CMAKE_SOURCE_DIR}/Tests")
+if(MSVC)
+    # The processor locals and tuning initialization exceed the default
+    # 1 MiB executable stack in Debug and ASan builds.
+    target_link_options(SwaraXTDspFxIntegratedExactParityTests PRIVATE "/STACK:8388608")
+endif()
 
 swaraxt_add_plugin_console_test(SwaraXTConditioningTests Conditioning/ConditioningTestsMain.cpp)
 target_compile_definitions(SwaraXTConditioningTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1)
@@ -922,6 +931,13 @@ swaraxt_configure_shruthi_target(SwaraXTFirmwareParameterTests)
 swaraxt_enable_avrlib_hd_voice(SwaraXTFirmwareParameterTests)
 swaraxt_enable_warnings(SwaraXTFirmwareParameterTests)
 add_test(NAME SwaraXTFirmwareParameterTests COMMAND SwaraXTFirmwareParameterTests)
+
+add_executable(SwaraXTRateConversionContracts RateConversion/RateConversionContractTests.cpp)
+target_include_directories(SwaraXTRateConversionContracts PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+target_compile_features(SwaraXTRateConversionContracts PRIVATE cxx_std_17)
+swaraxt_enable_warnings(SwaraXTRateConversionContracts)
+swaraxt_enable_warnings_as_errors(SwaraXTRateConversionContracts)
+add_test(NAME SwaraXTRateConversionContracts COMMAND SwaraXTRateConversionContracts)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR APPLE)
     swaraxt_add_plugin_console_test(SwaraXTPublicationStressTests Diagnostics/PublicationStressTestsMain.cpp)

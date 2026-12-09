@@ -73,6 +73,11 @@ class Voice {
 
   void ProcessBlock();
   void ProcessControlBlock();
+#if SWARAXT_USE_AVRLIB_HD_VOICE
+  void SwitchSynthesisRenderer(avrlib_hd::SynthesisRenderer renderer) noexcept {
+    hd_voice_.SwitchSynthesisRenderer(renderer);
+  }
+#endif
 
   // Called whenever a write to the CV analog outputs has to be made.
   inline uint8_t cutoff() const {
@@ -98,6 +103,13 @@ class Voice {
     return hd_voice_.amplitude_envelope_dead();
 #else
     return envelope_[1].dead();
+#endif
+  }
+  void setSilentOscillatorAdvancement(bool enabled) noexcept {
+#if SWARAXT_USE_AVRLIB_HD_VOICE
+    hd_voice_.setSilentOscillatorAdvancement(enabled);
+#else
+    (void)enabled;
 #endif
   }
   uint8_t modulation_destination(uint8_t i) const {
@@ -155,6 +167,10 @@ class Voice {
 
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
   const uint8_t* debug_osc1_buffer() const { return debug_osc1_buffer_; }
+#if SWARAXT_USE_AVRLIB_HD_VOICE
+  const float* debug_research_osc1() const { return hd_voice_.research_osc1(); }
+  const float* debug_research_osc2() const { return hd_voice_.research_osc2(); }
+#endif
   const uint8_t* debug_osc2_buffer() const { return debug_osc2_buffer_; }
   int16_t debug_destination14(uint8_t i) const { return dst_[i]; }
   uint32_t debug_process_block_count() const { return debug_process_block_count_; }

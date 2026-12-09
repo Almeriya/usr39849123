@@ -7,7 +7,7 @@ if(APPLE)
         "macOS architectures")
 endif()
 
-project(SwaraXT VERSION 1.4.0 LANGUAGES C CXX)
+project(SwaraXT VERSION 1.4.2 LANGUAGES C CXX)
 if(APPLE)
     enable_language(OBJC OBJCXX)
 endif()
@@ -192,13 +192,51 @@ if(APPLE)
     list(APPEND SWARAXT_PLUGIN_FORMATS AU)
 endif()
 
+set(SWARA_RATE_RESEARCH_VARIANT D CACHE STRING "Rate conversion: production D or legacy engineering reference A")
+set_property(CACHE SWARA_RATE_RESEARCH_VARIANT PROPERTY STRINGS A D)
+if(NOT SWARA_RATE_RESEARCH_VARIANT MATCHES "^[AD]$")
+    message(FATAL_ERROR "SWARA_RATE_RESEARCH_VARIANT must be A or D")
+endif()
+if(SWARA_RATE_RESEARCH_VARIANT STREQUAL "D")
+    set(SWARAXT_RESEARCH_CLASSIC_HALFBAND ON)
+    set(SWARAXT_RESEARCH_HOST_HYBRID ON)
+endif()
+configure_file(cmake/RateConversionConfig.h.in generated/RateConversionConfig.h @ONLY)
+
+option(SWARA_HD_RESEARCH_PLUGIN "Build the separate HD research instrument" OFF)
+option(SWARA_HOST_GROOVE_RESEARCH_PLUGIN "Build the separate HOST groove audition VST3" OFF)
+option(SWARA_LIFECYCLE_RESEARCH_PLUGIN "Build the separate firmware lifecycle audition VST3" OFF)
+if((SWARA_LIFECYCLE_RESEARCH_PLUGIN AND (SWARA_HD_RESEARCH_PLUGIN OR SWARA_HOST_GROOVE_RESEARCH_PLUGIN))
+   OR (SWARA_HOST_GROOVE_RESEARCH_PLUGIN AND SWARA_HD_RESEARCH_PLUGIN))
+    message(FATAL_ERROR "Select only one SWARA XT research identity")
+endif()
+set(SWARAXT_PRODUCT_NAME "Swara XT")
+set(SWARAXT_PLUGIN_CODE SwXT)
+set(SWARAXT_BUNDLE_ID com.MontroneDSP.SwaraXT)
+if(SWARA_LIFECYCLE_RESEARCH_PLUGIN)
+    set(SWARAXT_PRODUCT_NAME "Swara XT Lifecycle Research")
+    set(SWARAXT_PLUGIN_CODE SwLc)
+    set(SWARAXT_BUNDLE_ID com.MontroneDSP.SwaraXTLifecycleResearch)
+    set(SWARAXT_PLUGIN_FORMATS VST3)
+elseif(SWARA_HOST_GROOVE_RESEARCH_PLUGIN)
+    set(SWARAXT_PRODUCT_NAME "Swara XT Host Groove Research")
+    set(SWARAXT_PLUGIN_CODE SwHg)
+    set(SWARAXT_BUNDLE_ID com.MontroneDSP.SwaraXTHostGrooveResearch)
+    set(SWARAXT_PLUGIN_FORMATS VST3)
+elseif(SWARA_HD_RESEARCH_PLUGIN)
+    set(SWARAXT_PRODUCT_NAME "Swara XT HD Research")
+    set(SWARAXT_PLUGIN_CODE SwHr)
+    set(SWARAXT_BUNDLE_ID com.MontroneDSP.SwaraXTHDResearch)
+    set(SWARAXT_PLUGIN_FORMATS VST3)
+endif()
+
 juce_add_plugin(SwaraXT
     COMPANY_NAME "MontroneDSP"
-    BUNDLE_ID com.MontroneDSP.SwaraXT
+    BUNDLE_ID ${SWARAXT_BUNDLE_ID}
     PLUGIN_MANUFACTURER_CODE MnTr
-    PLUGIN_CODE SwXT
+    PLUGIN_CODE ${SWARAXT_PLUGIN_CODE}
     FORMATS ${SWARAXT_PLUGIN_FORMATS}
-    PRODUCT_NAME "Swara XT"
+    PRODUCT_NAME "${SWARAXT_PRODUCT_NAME}"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
@@ -216,6 +254,13 @@ endif()
 juce_generate_juce_header(SwaraXT)
 
 target_sources(SwaraXT PRIVATE ${SWARAXT_ALL_PLUGIN_SOURCES})
+if(SWARA_LIFECYCLE_RESEARCH_PLUGIN)
+    target_compile_definitions(SwaraXT PRIVATE SWARAXT_LIFECYCLE_RESEARCH_PLUGIN=1)
+elseif(SWARA_HOST_GROOVE_RESEARCH_PLUGIN)
+    target_compile_definitions(SwaraXT PRIVATE SWARAXT_HOST_GROOVE_RESEARCH_PLUGIN=1)
+elseif(SWARA_HD_RESEARCH_PLUGIN)
+    target_compile_definitions(SwaraXT PRIVATE SWARAXT_HD_RESEARCH_PLUGIN=1)
+endif()
 
 target_compile_definitions(SwaraXT
     PUBLIC

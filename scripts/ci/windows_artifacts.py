@@ -12,6 +12,7 @@ import re
 import shutil
 import xml.etree.ElementTree as ET
 
+from common import PROJECT_VERSION
 import windows_current_reference as current
 
 SCHEMA = 1
@@ -124,7 +125,7 @@ def validate_results(report, payload, identity, source):
             and 'Unauthorized Windows reference mutation' in negative, 'Missing native reference negative proof')
     if profile == 'msvc-Release':
         require(commands.get('windows-native-reference-controls') == 0
-                and re.search(r'Ran 33 tests\b', payload['windows-native-reference-controls.log'].decode())
+                and re.search(r'Ran 34 tests\b', payload['windows-native-reference-controls.log'].decode())
                 and re.search(r'\nOK\s*$', payload['windows-native-reference-controls.log'].decode()),
                 'Missing native negative-control proof')
         # Retain the existing full gate's validator source and result contracts.
@@ -142,7 +143,7 @@ def validate_results(report, payload, identity, source):
                     'configure-validator', 'build-validator', 'validator-selftest', 'validator-extensive']
         require(all(commands.get(n) == 0 for n in required), 'Missing successful validator command')
         log = payload['pluginval.log'].decode('utf-8')
-        require(all(m in log for m in ('Num plugins found: 1', 'Strictness level: 10', 'v1.4.0', 'SUCCESS')),
+        require(all(m in log for m in ('Num plugins found: 1', 'Strictness level: 10', f'v{PROJECT_VERSION}', 'SUCCESS')),
                 'Incomplete pluginval validation')
         result = re.search(r'Result: (\d+) tests passed, (\d+) tests failed', payload['validator-extensive.log'].decode())
         require(result is not None and int(result[1]) >= 100 and int(result[2]) == 0,
