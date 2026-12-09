@@ -139,6 +139,10 @@ public:
         const double compensation = compensationAc_.high(mixer) * kCompensationDivider;
         const double biasCurrent = resonanceCv_ / 33000; // R24 ideal servo, Q2
         const auto feedbackArgument = [&](double output) noexcept {
+#if defined(__APPLE__) && defined(__clang__) && defined(__arm64__)
+            // Round the divider product before subtracting it from compensation.
+#pragma clang fp contract(off)
+#endif
             const double differential = compensation - sharedAc_.previewHigh(output) * kFeedbackDivider;
             return differential / (2 * kOtaThermalVoltageVolts);
         };
