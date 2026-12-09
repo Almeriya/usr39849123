@@ -12,6 +12,13 @@
     }
   },
   "reviewed_changes": {
+    ".github/workflows/macos-m03-final-diagnostics.yml": {
+      "reason": "Diagnostic branch only. Run bounded original-failure replays on hosted Intel and Apple Silicon.",
+      "entries": [
+        null,
+        "100644 blob 65990f41d80a125bc9311bb7d74655f36532a02b"
+      ]
+    },
     ".github/workflows/macos-qualification.yml": {
       "reason": "Keep the Xcode 16.4 native matrix, official tag, exact-SHA and evidence controls. Run full Universal qualification without building QA installer, manual ZIP or corresponding-source packages.",
       "entries": [
@@ -124,6 +131,13 @@
         "100644 blob 27a621d9bbce62436add150c32adf5dd0b9b21d8"
       ]
     },
+    "Tests/DspBoard/GuiTests.cpp": {
+      "reason": "Diagnostic branch only. Capture Mixer Out range, raw bits and synchronous listeners while retaining the original assertion.",
+      "entries": [
+        "100644 blob b18d81a63910ae46ec175e4e09c62f85a2450e2d",
+        "100644 blob 6668aeed4f16c06a3621776ce237b53076cb91da"
+      ]
+    },
     "Tests/GuiSync/DualSvfGuiTestsMain.cpp": {
       "reason": "Keep the native Cocoa peer and wait for both modal destruction and selector cancellation while retaining upstream persistent filter-quality tests.",
       "entries": [
@@ -138,11 +152,25 @@
         "100644 blob 0dba0159952aebe0554b0540368bb9ed5166ac67"
       ]
     },
+    "Tests/Qualification/M03Final/diagnostics.py": {
+      "reason": "Diagnostic branch only. Reuse the pinned hosted build and retain timing, process samples and numerical evidence.",
+      "entries": [
+        null,
+        "100644 blob 1e1d6b2a3be9848670c178055496d81cd97ede07"
+      ]
+    },
     "Tests/Sequencer/SequencerMidiTestsMain.cpp": {
       "reason": "Retain the qualified separate Apple sequencer test modes for sanitizer coverage and real render assertions.",
       "entries": [
         "100644 blob 61d3fe9d4b7970ab172b20fd3676b8307627a3d6",
         "100644 blob 5160fc53f5f6047796da4a44c8e22930b856cb8e"
+      ]
+    },
+    "Tests/Sequencer/WorkflowTestsMain.cpp": {
+      "reason": "Diagnostic branch only. Measure each unchanged workflow assertion group, GUI render, PNG write and shutdown.",
+      "entries": [
+        "100644 blob 546e2a5699f8cc63a1b2bf3088c4fdc5708d9ce8",
+        "100644 blob ca3d01d4ae362d2f425f3bec67271300d9d1e025"
       ]
     },
     "Tests/avrlib_hd/UpperRegisterOscillatorTestsMain.cpp": {
