@@ -1,0 +1,69 @@
+# SPDX-FileCopyrightText: 2026 MontroneDSP
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: M03-R02 native reference diagnostics
+run-name: SWARA XT M03-R02 ${{ github.sha }}
+on:
+  push:
+    branches: ['ci/mac142/r02/**']
+permissions:
+  contents: read
+jobs:
+  test-g:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, platform: linux-x86_64, arch: x86_64, developer: ''}
+          - {runner: macos-15-intel, platform: mac-x86_64, arch: x86_64, developer: /Applications/Xcode_16.4.app/Contents/Developer}
+          - {runner: macos-15, platform: mac-arm64, arch: arm64, developer: /Applications/Xcode_16.4.app/Contents/Developer}
+    env:
+      TEST_PLATFORM: ${{ matrix.platform }}
+      TEST_ARCH: ${{ matrix.arch }}
+      DEVELOPER_DIR: ${{ matrix.developer }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify the native exact-SHA branch and install the pinned frontend
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/ci/mac142/r02/$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(uname -m)" = "$TEST_ARCH"
+          python -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+      - name: Install Linux native dependencies
+        if: matrix.platform == 'linux-x86_64'
+        run: bash scripts/ci/setup-linux.sh gcc
+      - name: Capture the source-bound Test G render and assembly
+        shell: bash
+        run: bash Tests/Qualification/M03R02/run.sh
+      - name: Scan and upload the synthetic Test G evidence
+        if: success()
+        shell: bash
+        env:
+          SWARA_UPLOAD_PATHS: |
+            ${{ runner.temp }}/m03-r02/evidence/test-g.f32le
+            ${{ runner.temp }}/m03-r02/evidence/source.json
+            ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
+        run: |
+          set -euo pipefail
+          python -B scripts/macos/artifact_policy.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: success()
+        with:
+          name: r02-${{ matrix.platform }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/m03-r02/evidence/test-g.f32le
+            ${{ runner.temp }}/m03-r02/evidence/source.json
+            ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
+          if-no-files-found: error
+          retention-days: 7

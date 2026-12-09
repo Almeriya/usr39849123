@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -491,6 +492,20 @@ void runAudioParity()
                             scenario.cutoff,
                             scenario.resonance);
         const auto audio = renderProcessor(proc, scenario.note, scenario.release);
+        if (const auto* rawPath = std::getenv("SWARAXT_R02_RAW_FILE");
+            rawPath != nullptr && std::strcmp(scenario.name, "Test G filter high resonance") == 0)
+        {
+            std::ofstream raw(rawPath, std::ios::binary | std::ios::trunc);
+            for (float sample : audio)
+            {
+                uint32_t bits;
+                static_assert(sizeof(bits) == sizeof(sample));
+                std::memcpy(&bits, &sample, sizeof(bits));
+                writeLe32(raw, bits);
+            }
+            raw.close();
+            expect(raw.good(), "write Test G raw binary32 render");
+        }
         const auto m = measure(audio, kHostRate);
         writeWav(artifactRoot() / "final" / scenario.file, audio, static_cast<int>(kHostRate));
         writeMetricsRow(metrics, scenario.name, m);
