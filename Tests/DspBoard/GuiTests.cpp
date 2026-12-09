@@ -2,6 +2,9 @@
 #include <JuceHeader.h>
 #include "Plugin/PluginEditor.h"
 #include "Ui/SwaraXtBoardPanel.h"
+#include <cstdint>
+#include <cstring>
+#include <iomanip>
 #include <iostream>
 #include <stdexcept>
 
@@ -24,6 +27,105 @@ bool visibleInEditor(const juce::Component& component)
     for(auto* current=&component;current!=nullptr;current=current->getParentComponent())
         if(!current->isVisible())return false;
     return true;
+}
+template <typename UInt, typename Float>
+UInt bits(Float value)
+{
+    static_assert(sizeof(UInt) == sizeof(Float));
+    UInt result;
+    std::memcpy(&result, &value, sizeof(result));
+    return result;
+}
+void printFloat(const char* label, float value)
+{
+    std::cerr << ' ' << label << '=' << std::setprecision(17) << value
+              << " bits=0x" << std::hex << bits<std::uint32_t>(value) << std::dec;
+}
+struct MixerObserver final : juce::AudioProcessorParameter::Listener,
+                             juce::AudioProcessorValueTreeState::Listener,
+                             juce::Slider::Listener
+{
+    int parameterChanges = 0;
+    int rawChanges = 0;
+    int sliderChanges = 0;
+    int beginGestures = 0;
+    int endGestures = 0;
+    void parameterValueChanged(int index, float value) override
+    {
+        ++parameterChanges;
+        std::cerr << "MIXER parameter index=" << index;
+        printFloat("notified-normalized", value);
+        std::cerr << " main=" << juce::MessageManager::getInstance()->isThisTheMessageThread() << std::endl;
+    }
+    void parameterGestureChanged(int index, bool start) override
+    {
+        if (start) ++beginGestures;
+        else ++endGestures;
+        std::cerr << "MIXER gesture index=" << index << " start=" << start
+                  << " main=" << juce::MessageManager::getInstance()->isThisTheMessageThread() << std::endl;
+    }
+    void parameterChanged(const juce::String& id, float value) override
+    {
+        ++rawChanges;
+        std::cerr << "MIXER APVTS id=" << id;
+        printFloat("notified-raw", value);
+        std::cerr << " main=" << juce::MessageManager::getInstance()->isThisTheMessageThread() << std::endl;
+    }
+    void sliderValueChanged(juce::Slider* slider) override
+    {
+        ++sliderChanges;
+        std::cerr << "MIXER slider notification=" << std::setprecision(17) << slider->getValue()
+                  << " main=" << juce::MessageManager::getInstance()->isThisTheMessageThread() << std::endl;
+    }
+};
+void captureMixerWrite(SwaraXtAudioProcessor& p, juce::Slider& slider)
+{
+    auto& state = p.getApvts();
+    auto& param = *dynamic_cast<juce::AudioParameterFloat*>(state.getParameter(IDs::postMixer));
+    const auto& range = param.getNormalisableRange();
+    const auto* raw = state.getRawParameterValue(IDs::postMixer);
+    const auto before = values(p);
+    MixerObserver listener;
+    param.addListener(&listener);
+    state.addParameterListener(IDs::postMixer, &listener);
+    slider.addListener(&listener);
+    const auto emit = [&](const char* phase) {
+        const auto sliderValue = slider.getValue();
+        const auto rawValue = raw->load();
+        const auto expected = param.convertTo0to1(-3.0f);
+        const auto beforeBits = bits<std::uint32_t>(-3.0f);
+        const auto currentBits = bits<std::uint32_t>(rawValue);
+        std::cerr << "MIXER " << phase << ' ' << param.getParameterID() << " index=" << param.getParameterIndex()
+                  << " version=" << param.getVersionHint() << " main=" << juce::MessageManager::getInstance()->isThisTheMessageThread()
+                  << " slider=" << std::setprecision(17) << sliderValue << " slider-bits=0x" << std::hex
+                  << bits<std::uint64_t>(sliderValue) << std::dec;
+        printFloat("range-min", range.start);
+        printFloat("range-max", range.end);
+        printFloat("range-interval", range.interval);
+        printFloat("range-skew", range.skew);
+        printFloat("raw", rawValue);
+        printFloat("float-param", param.get());
+        printFloat("normalized", param.getValue());
+        printFloat("expected-normalized", expected);
+        printFloat("range-to-normalized", range.convertTo0to1(-3.0f));
+        printFloat("range-from-normalized", range.convertFrom0to1(expected));
+        printFloat("range-snap", range.snapToLegalValue(-3.0f));
+        printFloat("range-snap-raw", range.snapToLegalValue(rawValue));
+        printFloat("parameter-from-normalized", param.convertFrom0to1(expected));
+        printFloat("error-db", rawValue - (-3.0f));
+        std::cerr << " ulps=" << (currentBits > beforeBits ? currentBits - beforeBits : beforeBits - currentBits)
+                  << " counts=" << listener.sliderChanges << '/' << listener.parameterChanges << '/' << listener.rawChanges
+                  << " gestures=" << listener.beginGestures << '/' << listener.endGestures << std::endl;
+    };
+    emit("before");
+    slider.setValue(-3.0, juce::sendNotificationSync);
+    emit("after-sync");
+    const auto after = values(p);
+    for (size_t i = 0; i < before.size(); ++i)
+        if (before[i] != after[i]) std::cerr << "MIXER changed-index=" << i << std::endl;
+    slider.removeListener(&listener);
+    state.removeParameterListener(IDs::postMixer, &listener);
+    param.removeListener(&listener);
 }
 void checkCombo(juce::ComboBox& combo, juce::ComboBox& reference)
 {
@@ -69,7 +171,7 @@ void testEditor()
             "Mixer Out preserves range and double-click reset");
     set(p, IDs::postMixer, -6.5f);
     require(std::abs(mixerOut.getValue() + 6.5) < 1e-6, "Mixer Out follows original automation");
-    mixerOut.setValue(-3.0, juce::sendNotificationSync);
+    captureMixerWrite(p, mixerOut);
     require(p.getApvts().getRawParameterValue(IDs::postMixer)->load() == -3.0f,
             "Mixer Out writes the original parameter");
     require(panel.fxCombo().getNumItems()==17,"complete parameter-derived FX choice list");
