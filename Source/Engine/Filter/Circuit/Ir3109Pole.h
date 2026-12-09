@@ -10,6 +10,7 @@
 #pragma once
 
 #include "Engine/Filter/Circuit/Ir3109Types.h"
+#include "Engine/M03R02Trace.h"
 
 #include <cmath>
 #include <cstdint>
@@ -101,6 +102,8 @@ class Ir3109Pole {
         const double y = state + tptG_ * v;
         const double next = y + tptG_ * v;
         const double out = applyLoadSoftness<Production, SolverPreview>(y);
+        r02::write(r02::Point::otaEvaluation, static_cast<int>(SolverPreview), inputVolts,
+                   state, tptG_, shapedDiff, v, y, next, out);
 
         if (! stageFinite<SolverPreview>(next) || ! stageFinite<SolverPreview>(out))
             return { state * 0.999, 0.0 };
@@ -113,6 +116,7 @@ class Ir3109Pole {
         const State next = previewStage<Production>(inputVolts, snapshot());
         state_ = next.integrator;
         bufferOut_ = next.output;
+        r02::write(r02::Point::otaCommit, inputVolts, state_, bufferOut_);
         return bufferOut_;
     }
 
@@ -122,6 +126,7 @@ class Ir3109Pole {
         const Evaluation e = evaluateStage<Production, SolverPreview>(inputVolts, s.integrator);
         s.integrator = clampFinite(e.nextState, -8.0, 8.0);
         s.output = clampStageFinite<SolverPreview>(applySlewTo(e.output, s.output), -8.0, 8.0);
+        r02::write(r02::Point::otaPreview, static_cast<int>(SolverPreview), s.integrator, s.output);
         return s;
     }
 
@@ -162,7 +167,9 @@ class Ir3109Pole {
     {
         const double nyquistSafe = sampleRate_ * 0.45;
         const double f = clampFinite(cutoffHz_, 1.0, nyquistSafe);
-        tptG_ = std::tan(kPi * f / sampleRate_);
+        const double argument = kPi * f / sampleRate_;
+        tptG_ = std::tan(argument);
+        r02::write(r02::Point::tan, cutoffHz_, f, sampleRate_, argument, tptG_);
         if (! std::isfinite(tptG_) || tptG_ <= 0.0)
             tptG_ = 1.0e-6;
     }
@@ -174,8 +181,10 @@ class Ir3109Pole {
         const double attenuation = Production ? traits_.differentialInputAttenuation
             : traits_.differentialInputAttenuation / clampFinite(traits_.saturationSoftness, 0.5, 2.0);
         const double differential = diffVolts * attenuation;
-        const double pairCurrent = std::tanh(differential / (2.0 * kOtaThermalVoltageVolts));
+        const double argument = differential / (2.0 * kOtaThermalVoltageVolts);
+        const double pairCurrent = std::tanh(argument);
         const double equivalentVolts = pairCurrent * (2.0 * kOtaThermalVoltageVolts) / attenuation;
+        r02::write(r02::Point::otaTanh, diffVolts, attenuation, argument, pairCurrent, equivalentVolts);
         return clampStageFinite<SolverPreview>(equivalentVolts, -8.0, 8.0);
     }
 

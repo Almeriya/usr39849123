@@ -4,7 +4,7 @@ name: M03-R02 native reference diagnostics
 run-name: SWARA XT M03-R02 ${{ github.sha }}
 on:
   push:
-    branches: ['ci/mac142/r02/**']
+    branches: ['ci/m03-r02/**']
 permissions:
   contents: read
 jobs:
@@ -36,10 +36,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$GITHUB_REF" = "refs/heads/ci/mac142/r02/$GITHUB_SHA"
+          test "$GITHUB_REF" = "refs/heads/ci/m03-r02/$GITHUB_SHA"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(uname -m)" = "$TEST_ARCH"
-          python -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+          requirements=scripts/macos/requirements-frontend.txt
+          if [[ "$TEST_PLATFORM" == linux-x86_64 ]]; then
+            requirements=scripts/ci/requirements-frontend.txt
+          fi
+          python -m pip install --only-binary :all: --require-hashes -r "$requirements"
       - name: Install Linux native dependencies
         if: matrix.platform == 'linux-x86_64'
         run: bash scripts/ci/setup-linux.sh gcc
@@ -54,6 +58,11 @@ jobs:
             ${{ runner.temp }}/m03-r02/evidence/test-g.f32le
             ${{ runner.temp }}/m03-r02/evidence/source.json
             ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
+            ${{ runner.temp }}/m03-r02/evidence/firmware-traced.s
+            ${{ runner.temp }}/m03-r02/evidence/test-g-traced.f32le
+            ${{ runner.temp }}/m03-r02/evidence/test-g.stages.le
+            ${{ runner.temp }}/m03-r02/evidence/test-g.ops.le
+            ${{ runner.temp }}/m03-r02/evidence/source-traced.json
         run: |
           set -euo pipefail
           python -B scripts/macos/artifact_policy.py
@@ -65,5 +74,10 @@ jobs:
             ${{ runner.temp }}/m03-r02/evidence/test-g.f32le
             ${{ runner.temp }}/m03-r02/evidence/source.json
             ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
+            ${{ runner.temp }}/m03-r02/evidence/firmware-traced.s
+            ${{ runner.temp }}/m03-r02/evidence/test-g-traced.f32le
+            ${{ runner.temp }}/m03-r02/evidence/test-g.stages.le
+            ${{ runner.temp }}/m03-r02/evidence/test-g.ops.le
+            ${{ runner.temp }}/m03-r02/evidence/source-traced.json
           if-no-files-found: error
           retention-days: 7

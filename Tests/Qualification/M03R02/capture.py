@@ -63,13 +63,15 @@ def assembly(build, output):
 
 def main():
     root, source, binary = map(Path, sys.argv[1:4])
-    exit_code, juce, donor = sys.argv[4:]
+    exit_code, juce, donor, mode = sys.argv[4:]
+    assert mode in ('raw', 'traced')
+    suffix = '' if mode == 'raw' else '-traced'
     platform = os.environ['TEST_PLATFORM']
-    raw = root / 'evidence/test-g.f32le'
+    raw = root / f'evidence/test-g{suffix}.f32le'
     actual = fingerprint(raw)
     expected = ARM64 if platform == 'mac-arm64' else EXPECTED
     assert actual == expected, ('Original failure or reference changed', actual, expected)
-    logs = (root / 'replay.log').read_text()
+    logs = (root / f'replay-{mode}.log').read_text()
     assert re.findall(r'^GOLDEN classic ' + CASE + r' samples=44100 hash=(\w+)$', logs, re.M) == [actual]
     failures = re.findall(r'^FAIL: (.*)$', logs, re.M)
     assert failures == ([CASE] if platform == 'mac-arm64' else []), failures
@@ -77,13 +79,17 @@ def main():
     submodules = (root / 'submodules.txt').read_text().splitlines()
     assert all(row.startswith(' ') for row in submodules)
     assert {row.split()[1]: row.split()[0] for row in submodules} == PINS
-    compile_argv, compiler = assembly(root/'build', root/'evidence/firmware-compile.s')
+    assembly_name = 'firmware-compile.s' if mode == 'raw' else 'firmware-traced.s'
+    compile_argv, compiler = assembly(root/'build', root/'evidence'/assembly_name)
     fixture = source/'Tests/AudioRegression/AudioRegressionTestsMain.cpp'
     metadata = {
         'platform': platform,
         'baseline': command('git', 'rev-parse', 'HEAD', cwd=source),
         'baseline_tree': command('git', 'rev-parse', 'HEAD^{tree}', cwd=source),
         'diagnostic_sha': os.environ['GITHUB_SHA'],
+        'diagnostic_patch_sha256': hashlib.sha256(
+            subprocess.check_output(['git', 'diff', '--cached', '--binary'], cwd=source)
+        ).hexdigest(),
         'qualification_donor': donor,
         'fixture_sha256': sha256(fixture),
         'renderer_sha256': sha256(binary),
@@ -99,7 +105,7 @@ def main():
         'release_sample': 26460,
         'samples': 44100,
     }
-    (root/'evidence/source.json').write_text(json.dumps(metadata, indent=2)+'\n')
+    (root/f'evidence/source{suffix}.json').write_text(json.dumps(metadata, indent=2)+'\n')
     print(f'{platform} verified {actual}, {raw.stat().st_size} raw bytes')
 
 

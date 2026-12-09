@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "Engine/Filter/SwaraXtFilter.h"
+#include "Engine/M03R02Trace.h"
 #include "Engine/SwaraXtEngine.h"
 #include "Engine/SampleRate/InternalSampleQueue.h"
 #include "Plugin/SwaraXtParameterLayout.h"
@@ -483,6 +484,10 @@ void runAudioParity()
 
     for (const auto& scenario : scenarios)
     {
+        const auto* trace = std::getenv("SWARAXT_R02_TRACE_PREFIX");
+        const auto capture = trace != nullptr && std::strcmp(scenario.name, "Test G filter high resonance") == 0;
+        if (capture)
+            expect(swaraxt::r02::start(trace), "open raw stage and operation traces");
         SwaraXtAudioProcessor proc;
         configureBasicPatch(proc,
                             scenario.osc1,
@@ -492,6 +497,8 @@ void runAudioParity()
                             scenario.cutoff,
                             scenario.resonance);
         const auto audio = renderProcessor(proc, scenario.note, scenario.release);
+        if (capture)
+            expect(swaraxt::r02::finish(), "write raw stage and operation traces");
         if (const auto* rawPath = std::getenv("SWARAXT_R02_RAW_FILE");
             rawPath != nullptr && std::strcmp(scenario.name, "Test G filter high resonance") == 0)
         {

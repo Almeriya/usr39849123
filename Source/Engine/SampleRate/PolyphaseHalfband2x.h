@@ -1,6 +1,8 @@
 // Copyright 2026 MontroneDSP. SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "Engine/M03R02Trace.h"
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -89,8 +91,10 @@ private:
         {
             const auto i = static_cast<std::size_t>(section);
             const double a = coefficients[i];
+            const double previous = state[i];
             const double output = a * input + state[i];
             state[i] = input - a * output;
+            r02::write(r02::Point::allpass, section, input, a, previous, output, state[i]);
             input = output;
         }
         return input;

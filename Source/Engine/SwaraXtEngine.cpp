@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Engine/SwaraXtEngine.h"
+#include "Engine/M03R02Trace.h"
 #include "Engine/Filter/ShruthiSvfSection2Control.h"
 #include "BuiltinTunings.h"
 
@@ -1175,6 +1176,8 @@ void SwaraXtEngine::renderInternalBlock()
     const uint8_t vca = part_.voice().vca();
     float temp[kAudioBlockSize];
     const int read = audioRing_.readBlockRaw(temp, kAudioBlockSize);
+    r02::write(r02::Point::firmware, static_cast<int>(part_.voice().cutoff()),
+               static_cast<int>(part_.voice().resonance()), static_cast<int>(vca), read);
 
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
     DebugBlockCapture capture;
@@ -1226,10 +1229,12 @@ void SwaraXtEngine::renderInternalBlock()
         postDacFilter_.reset();
         for (int i = 0; i < read; ++i)
         {
+            r02::nextNative();
             float mixer = temp[i] * nextPostMixerGain();
             mixer *= nextSynthesisInputGain();
             if (! std::isfinite(mixer))
                 mixer = 0.0f;
+            r02::write(r02::Point::nativeInput, temp[i], mixer, vcaTarget);
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
             capture.analogInput[i] = mixer;
 #endif
@@ -1243,6 +1248,7 @@ void SwaraXtEngine::renderInternalBlock()
             capture.manualSwitch[i] = manualSwitchSample_;
 #endif
             const float out = filtered * nextMasterGain() * nextQualityGain();
+            r02::write(r02::Point::nativeOutput, filtered, vcaGain, out);
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
             capture.postShruthiMixer[i] = temp[i];
             capture.filterOutput[i] = filtered;
@@ -1732,6 +1738,7 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
                 enterDormant();
         }
 
+        r02::write(r02::Point::hostSrc, sample);
 #if SWARAXT_ENABLE_DC_AUDIT_TAPS
         const float preBlocker = sample;
         bool blockerApplied = false;
@@ -1803,6 +1810,7 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
         if (! std::isfinite(sample))
             sample = 0.0f;
         lastHostSample_ = sample;
+        r02::write(r02::Point::hostDc, sample);
 
 #if SWARAXT_ENABLE_DC_AUDIT_TAPS
         if (hostDcAuditSink_ != nullptr)

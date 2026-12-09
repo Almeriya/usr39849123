@@ -190,6 +190,8 @@ private:
         {
             out = clampFinite(rateConverter_.process<kFiniteBoardHistory>(input,
                 [this, control](float sample) noexcept {
+                    r02::write(r02::Point::oversample, sample, control.drive, control.cutoff,
+                               control.resonance, control.vca, control.boardCutoffCvVolts);
                     return boardCore_.process(sample * control.drive, solverIterationLimit_);
                 }), -8.0f, 8.0f);
         }

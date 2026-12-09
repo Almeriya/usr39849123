@@ -116,7 +116,10 @@ public:
 #if defined(_MSC_VER) && !defined(_DEBUG)
         return 1760 * referenceExp2(octaves);
 #else
-        return 1760 * std::exp2(octaves);
+        const double exponential = std::exp2(octaves);
+        const double hz = 1760 * exponential;
+        r02::write(r02::Point::exp2, cv, chipCv, octaves, exponential, hz);
+        return hz;
 #endif
     }
     float process(float input, int iterations) noexcept {
@@ -138,12 +141,20 @@ public:
         const double mixer = inputPole_.low(inputAc_.high(static_cast<double>(input) * kSourceVoltsPerUnit));
         const double compensation = compensationAc_.high(mixer) * kCompensationDivider;
         const double biasCurrent = resonanceCv_ / 33000; // R24 ideal servo, Q2
+        r02::write(r02::Point::boardInput, input, mixer, compensation, biasCurrent);
         const auto feedbackArgument = [&](double output) noexcept {
-            const double differential = compensation - sharedAc_.previewHigh(output) * kFeedbackDivider;
-            return differential / (2 * kOtaThermalVoltageVolts);
+            const double high = sharedAc_.previewHigh(output);
+            const double differential = compensation - high * kFeedbackDivider;
+            const double argument = differential / (2 * kOtaThermalVoltageVolts);
+            r02::write(r02::Point::feedbackArgument, output, compensation, high, differential, argument);
+            return argument;
         };
         const auto feedback = [&](double output) noexcept {
-            return 68000 * biasCurrent * std::tanh(feedbackArgument(output));
+            const double argument = feedbackArgument(output);
+            const double tanh = std::tanh(argument);
+            const double result = 68000 * biasCurrent * tanh;
+            r02::write(r02::Point::feedbackTanh, output, argument, tanh, result);
+            return result;
         };
         double estimate = poles_[3].output();
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
@@ -151,9 +162,12 @@ public:
 #endif
         for (int iteration = 0; iteration < iterations && biasCurrent > 0; ++iteration) {
             double predicted = .68 * mixer + feedback(estimate); // R35/R33
+            r02::write(r02::Point::solverInput, iteration, estimate, predicted);
             for (auto& pole : poles_) predicted = pole.previewStage<true, true>(predicted, pole.snapshot()).output;
             const double residual = predicted - estimate;
+            const double initial = estimate;
             estimate += .72 * residual;
+            r02::write(r02::Point::solverUpdate, iteration, initial, predicted, residual, estimate);
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
             solverTrace_.used = iteration + 1;
             solverTrace_.lastResidual = residual;
@@ -167,6 +181,7 @@ public:
 #else
         double filtered = .68 * mixer + feedback(estimate);
 #endif
+        r02::write(r02::Point::traversalInput, estimate, filtered);
         for (auto& pole : poles_) filtered = pole.processStage<true>(filtered);
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
         solverTrace_.estimate = estimate;
@@ -175,14 +190,17 @@ public:
         const double coupled = sharedAc_.high(filtered);
         // LM13700 OTA2 followed by R22 I/V; its two inversions cancel.
         // Offset trimmer R23 is assumed calibrated for zero bias at zero CV.
-        const double vca = 10000 * (vcaCv_ / 33000)
-            * std::tanh(coupled * kVcaDivider / (2 * kOtaThermalVoltageVolts));
+        const double vcaArgument = coupled * kVcaDivider / (2 * kOtaThermalVoltageVolts);
+        const double vcaTanh = std::tanh(vcaArgument);
+        const double vca = 10000 * (vcaCv_ / 33000) * vcaTanh;
+        r02::write(r02::Point::vcaTanh, filtered, coupled, vcaCv_, vcaArgument, vcaTanh, vca);
         const double iv = vcaIvPole_.low(vca);
         const double output = outputPole_.low(outputAc_.high(iv)) * (68000.0 / 33000);
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
         solverTrace_.rawOutput = output;
 #endif
         lastOutput_ = clampFinite(output / kSourceVoltsPerUnit, -8.0, 8.0);
+        r02::write(r02::Point::boardOutput, vca, iv, output, lastOutput_);
         return static_cast<float>(lastOutput_);
     }
 private:
@@ -214,10 +232,14 @@ private:
     }
 #endif
     void advanceControlSample() noexcept {
+        const double oldCutoff = cutoffCv_, oldResonance = resonanceCv_, oldVca = vcaCv_;
         cutoffCv_ += cutoffAlpha_ * (cutoffTarget_ - cutoffCv_);
         resonanceCv_ += resonanceAlpha_ * (resonanceTarget_ - resonanceCv_);
         vcaCv_ += vcaAlpha_ * (vcaTarget_ - vcaCv_);
         if (vcaTarget_ == 0 && vcaCv_ < 1.e-12) vcaCv_ = 0;
+        r02::write(r02::Point::control, oldCutoff, cutoffAlpha_, cutoffTarget_, cutoffCv_,
+                   oldResonance, resonanceAlpha_, resonanceTarget_, resonanceCv_,
+                   oldVca, vcaAlpha_, vcaTarget_, vcaCv_);
     }
 #if defined(_MSC_VER) && !defined(_DEBUG)
     struct DoubleDouble { double hi, lo; };
@@ -289,9 +311,19 @@ private:
     public:
         void prepare(double rate, double tau) noexcept { gain_ = 1 / (1 + 2 * rate * tau); reset(); }
         void reset() noexcept { state_ = 0; }
-        double previewLow(double x) const noexcept { return state_ + gain_ * (x - state_); }
+        double previewLow(double x) const noexcept {
+            const double y = state_ + gain_ * (x - state_);
+            r02::write(r02::Point::couplingLow, x, state_, gain_, y);
+            return y;
+        }
         double previewHigh(double x) const noexcept { return x - previewLow(x); }
-        double low(double x) noexcept { const double y = previewLow(x); state_ = 2 * y - state_; return y; }
+        double low(double x) noexcept {
+            const double previous = state_;
+            const double y = previewLow(x);
+            state_ = 2 * y - state_;
+            r02::write(r02::Point::couplingState, previous, y, state_);
+            return y;
+        }
         double high(double x) noexcept { return x - low(x); }
         double state() const noexcept { return state_; }
     private:
