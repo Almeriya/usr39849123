@@ -303,6 +303,9 @@ class QualificationOrchestrationTests(unittest.TestCase):
             def run(name, argv, **kwargs):
                 if name in ('actual-AU', 'actual-VST3'):
                     (build / (name + '.log')).write_text(
+                        'Variant D latency: 44100 Hz, 16 samples\n'
+                        'Variant D latency: 48000 Hz, 18 samples\n'
+                        'Variant D latency: 96000 Hz, 35 samples\n'
                         'PASS: actual plugin two-instance audio/editor/state/reopen lifecycle\n')
                 return 0
 
@@ -330,6 +333,8 @@ def load_tests(loader, tests, pattern):
     tests.addTests(loader.loadTestsFromModule(test_processes))
     import test_source_profile_140
     tests.addTests(loader.loadTestsFromModule(test_source_profile_140))
+    import test_source_profile_142
+    tests.addTests(loader.loadTestsFromModule(test_source_profile_142))
     import test_package_release_candidate
     tests.addTests(loader.loadTestsFromModule(test_package_release_candidate))
     return tests

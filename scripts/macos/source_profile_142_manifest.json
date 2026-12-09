@@ -1,0 +1,471 @@
+{
+  "donor_commit": "3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5",
+  "donor_tree": "3bfffc2acb240c9fe28eb437b171da9ddd4b15ed",
+  "qualified_mac_commit": "797c3f77ec90b2790784c2fde19102f37416bf23",
+  "qualified_mac_tree": "69dc250d98e07090e2af1ea80dffcbfd54e64617",
+  "dependency_pins": {
+    "juce": "e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8",
+    "submodules": {
+      "third_party/shruthi-1": "56bfe78a27cd7430ab4531439d4efc2834353b17",
+      "third_party/shruthi-1/avrlib": "af7266e5b48ae20c0f83d4352c75c1068545cffc",
+      "third_party/shruthi-1/tools": "1c8c71c42a2290975153972de9b66a51f21fd7b0"
+    }
+  },
+  "reviewed_changes": {
+    ".github/workflows/macos-qualification.yml": {
+      "reason": "Keep the previous Xcode 16.4 native matrix and scoped retry. Verify canonical release and exact source on controls and use 1.4.2 exact-SHA branches and QA names.",
+      "entries": [
+        null,
+        "100644 blob 9bd72d9f73f30692a56629f77644ce743f4c65bf"
+      ]
+    },
+    "CMakeLists.txt": {
+      "reason": "Enable Apple Objective-C, apply the build-local MIDI capacity overlay, and load Apple qualification targets around the unchanged upstream Variant D and version configuration.",
+      "entries": [
+        "100644 blob 5e9219e37d18412a8ab2b36a8c54f7faaa51358b",
+        "100644 blob db1bf834be037ae99457787d958b754dafec9126"
+      ]
+    },
+    "LICENSES/MIT.txt": {
+      "reason": "Retain the MIT license for the vendored portable fast_float parser.",
+      "entries": [
+        null,
+        "100644 blob 2fb2a37ad7fda521092c8b7b16911176c3f8a81b"
+      ]
+    },
+    "REUSE.toml": {
+      "reason": "Retain copyright and license metadata for the Apple fast_float dependency and Mac QA tooling.",
+      "entries": [
+        "100644 blob e75fcdf96abb618eebee0a92170e44062b768d56",
+        "100644 blob 03cdfe1f836f90f84b1c0930d60e1fd711259ad6"
+      ]
+    },
+    "Source/Engine/SampleRate/HostResampler.cpp": {
+      "reason": "Preserve the previously qualified separately rounded ARM64 host DC recurrence. Upstream R02 retains this recurrence when history needs processing.",
+      "entries": [
+        "100644 blob 15c57fb3f89cea719a74f5620bfafb6adbdfa54c",
+        "100644 blob 88a2ae273d334e75e58787fd64dbb501484baf1b"
+      ]
+    },
+    "Source/Engine/SampleRate/PolyphaseFirResampler.h": {
+      "reason": "Preserve separately rounded Apple ARM64 FIR arithmetic in readInterpolated after upstream extracts the read cursor. Variant D still uses this template for low-rate fallback and short fractional interpolation.",
+      "entries": [
+        "100644 blob 286d5a6904edbce4761f5fa25fafcdefdff88c46",
+        "100644 blob 5c331e068d9519e29d7cefe43387c75ec09b2693"
+      ]
+    },
+    "Source/Plugin/SwaraXtParameterLayout.cpp": {
+      "reason": "Retain portable exact decimal conversion for host cutoff text. Keep the donor parameter IDs, version hints, layout and value handling.",
+      "entries": [
+        "100644 blob e0e52615cacc6ef47d15164de292287271a623a4",
+        "100644 blob f282fee47623fae4479dd11e685193ccffed2173"
+      ]
+    },
+    "Source/Tuning/RealFromChars.h": {
+      "reason": "Dispatch to the portable parser where the standard floating-point overload cannot be used with the target SDK and compatibility requirements.",
+      "entries": [
+        null,
+        "100644 blob e28429ae271e7320e97caed41e7d65eac4c5916b"
+      ]
+    },
+    "Source/Tuning/TuningTable.cpp": {
+      "reason": "Use the exact portable floating-point wrapper in Scala tuning parsing while retaining the existing integer overloads.",
+      "entries": [
+        "100644 blob 307df4ddeedc8432abd9e0710fdf4a44c36cced6",
+        "100644 blob 8199b9c239d17d60cbdb1cef03a32b18ea5f4012"
+      ]
+    },
+    "Tests/Apple/CMakeLists.txt": {
+      "reason": "Register the native AU/VST3 host, Apple channel ABI contract and real parameter text test.",
+      "entries": [
+        null,
+        "100644 blob 64667c5e9e0f27c5743de311bd3236b590d14a89"
+      ]
+    },
+    "Tests/Apple/ChannelTypeContract.cpp": {
+      "reason": "Exercise the Apple JUCE channel type ABI against pinned JUCE.",
+      "entries": [
+        null,
+        "100644 blob e33d0dce541a0f202186f14e558851d92d7aa9e7"
+      ]
+    },
+    "Tests/Apple/PluginHost.cpp": {
+      "reason": "Retain the native product lifecycle and assert declared latency at 44.1, 48 and 96 kHz on each actual plugin format.",
+      "entries": [
+        null,
+        "100644 blob 545ad4eb094ae34fc04f211eb31cf813cec790a7"
+      ]
+    },
+    "Tests/Apple/Validator.cmake": {
+      "reason": "Build the external pinned VST3 SDK validator independently with the approved SDK layout.",
+      "entries": [
+        null,
+        "100644 blob 5fa6b7e019e5fbe4886448d5d756f4a919c6d879"
+      ]
+    },
+    "Tests/AudioRegression/ClassicDcDifferentialTestsMain.cpp": {
+      "reason": "Keep the previous separately rounded ARM64 replay oracle while using the upstream Variant D and lifecycle-aware differential.",
+      "entries": [
+        "100644 blob 84a5ac4c97aeacfa2f6db5a306d20b0d5beb7310",
+        "100644 blob 7089aa69620d2d1c5150985d9561d9d11799cb31"
+      ]
+    },
+    "Tests/CMakeLists.txt": {
+      "reason": "Retain Apple targets, linker scoping, native test sharing and qualified Intel TSan timeouts alongside upstream HD, solver and rate conversion registrations.",
+      "entries": [
+        "100644 blob 8c97ca221b6740944c11ff860f6f67ca629c63df",
+        "100644 blob 27a621d9bbce62436add150c32adf5dd0b9b21d8"
+      ]
+    },
+    "Tests/GuiSync/DualSvfGuiTestsMain.cpp": {
+      "reason": "Keep the native Cocoa peer and wait for both modal destruction and selector cancellation while retaining upstream persistent filter-quality tests.",
+      "entries": [
+        "100644 blob f2caa22e8e53b9f3091f0023496915df60ffa379",
+        "100644 blob 3c0ca83195563a22eb709b8c3773d6e22c7415d1"
+      ]
+    },
+    "Tests/Qualification.cmake": {
+      "reason": "Retain build-local module reuse and identical production-object sharing for the full native Apple test matrix.",
+      "entries": [
+        "100644 blob 4f8dc9ec03511c5262dfe20ffa2d0fab18c3c65c",
+        "100644 blob 0dba0159952aebe0554b0540368bb9ed5166ac67"
+      ]
+    },
+    "Tests/Sequencer/SequencerMidiTestsMain.cpp": {
+      "reason": "Retain the qualified separate Apple sequencer test modes for sanitizer coverage and real render assertions.",
+      "entries": [
+        "100644 blob 61d3fe9d4b7970ab172b20fd3676b8307627a3d6",
+        "100644 blob 5160fc53f5f6047796da4a44c8e22930b856cb8e"
+      ]
+    },
+    "Tests/avrlib_hd/UpperRegisterOscillatorTestsMain.cpp": {
+      "reason": "Keep Apple-specific fault-control handling for the oscillator memory protection harness.",
+      "entries": [
+        "100644 blob 624ee49d7932659e8b22ca215e9ac911bdbf420a",
+        "100644 blob fc702fb3cb38b6ccd04d0adff822326606d9191b"
+      ]
+    },
+    "cmake/Dependencies.cmake": {
+      "reason": "Apply the existing APVTS overlay for Apple JUCE 9.0.1 and preserve Linux and Windows dependency handling.",
+      "entries": [
+        "100644 blob e48c722f5a7acf9fe9f1251b4c0be6277dd561f5",
+        "100644 blob b197c3ca85971b2261981b51fe05373bbe4ec059"
+      ]
+    },
+    "cmake/Juce901RestoreCompletion.cmake": {
+      "reason": "Preserve the pinned build-local APVTS restore-completion patch and Objective-C++ entry-point redirect.",
+      "entries": [
+        "100644 blob f1b763c936312d379458ad3b001f2c7523e4065a",
+        "100644 blob b7c96fe75fdeb03665a14c049f1c004bb578ab46"
+      ]
+    },
+    "cmake/StandaloneMidiCapacity.cmake": {
+      "reason": "Preserve the build-local Apple MIDI capacity overlay with pinned inputs.",
+      "entries": [
+        "100644 blob b562994f7c1cbf787bc814f2b885c6e82715b698",
+        "100644 blob cc6dec81ad18fea6e2ff6fd3eb7801da91897870"
+      ]
+    },
+    "docs/macos/MAC-140.md": {
+      "reason": "Keep the reviewed historical port, toolchain, reference and retry-policy provenance.",
+      "entries": [
+        null,
+        "100644 blob d3d1b0d05ba515aacffb73b071655ce94c0c2270"
+      ]
+    },
+    "packaging/macos/README.md": {
+      "reason": "Document qualified payload provenance and established local PKG and manual ZIP delivery, with separately available exact corresponding source.",
+      "entries": [
+        null,
+        "100644 blob 790bc27182b4b5d8b5958b34cde59365a3b24181"
+      ]
+    },
+    "packaging/macos/README.txt": {
+      "reason": "Keep QA install layout and customer resource notes, and label version and AU identity correctly.",
+      "entries": [
+        null,
+        "100644 blob c13d62dac91c8a244a40d7ab326be7a66ead395f"
+      ]
+    },
+    "scripts/macos/ParserEquivalence.cpp": {
+      "reason": "Preserve portable parser bit, status, consumption and allocation controls against the standard implementation.",
+      "entries": [
+        null,
+        "100644 blob f0ecab04c82d7251aec3674547f2acdbbc220a90"
+      ]
+    },
+    "scripts/macos/TuningParserCorpus.cpp": {
+      "reason": "Preserve exact Scala fixture output checks for both parser configurations.",
+      "entries": [
+        null,
+        "100644 blob 55e01778749dd05c35c1316eb538876d8ac1b3f3"
+      ]
+    },
+    "scripts/macos/artifact_policy.py": {
+      "reason": "Keep secret and archive scanning rules and compare against the reviewed 1.4.2 upstream rather than the historical 1.4.0 delta.",
+      "entries": [
+        null,
+        "100644 blob d06a9df43b11e0d7b5e33568a20d7f29d9af2e77"
+      ]
+    },
+    "scripts/macos/audit_from_chars.py": {
+      "reason": "Retain fail-closed classification of production decimal conversion call sites.",
+      "entries": [
+        null,
+        "100644 blob fcae235f2d2a66ecca96d00c8a72eb2f922d320f"
+      ]
+    },
+    "scripts/macos/ci.py": {
+      "reason": "Require production Variant D and shipping identity options, exact recursive dependency pins and actual host latency while preserving build, GUI, sanitizer and report flows.",
+      "entries": [
+        null,
+        "100644 blob 685b237fc87087ef14515b96783886ab342d2150"
+      ]
+    },
+    "scripts/macos/cutoff/CutoffParameterTests.cpp": {
+      "reason": "Retain real plugin-layout text conversion tests using the portable parser.",
+      "entries": [
+        null,
+        "100644 blob 9b6f3c21e234131f5373794b050b5509031ca5c0"
+      ]
+    },
+    "scripts/macos/dependency_overlay.py": {
+      "reason": "Keep the approved Apple channel type contract and dependency overlay checks.",
+      "entries": [
+        null,
+        "100644 blob d38bef11ae17bdadb49a447bd779371bc9512de4"
+      ]
+    },
+    "scripts/macos/gate.py": {
+      "reason": "Bind evidence to the exact candidate and review manifest and require native latency alongside historical validation requirements.",
+      "entries": [
+        null,
+        "100644 blob f4fa3fbad9f8e4109406420c184aaa3faa21f176"
+      ]
+    },
+    "scripts/macos/infrastructure.py": {
+      "reason": "Preserve Apple runner, toolchain, login-context and owned AU lifecycle controls.",
+      "entries": [
+        null,
+        "100644 blob 955786a82213b2a460104f8ccdcd2428d021cd99"
+      ]
+    },
+    "scripts/macos/login_context.py": {
+      "reason": "Retain the qualified login and GUI process context setup and cleanup.",
+      "entries": [
+        null,
+        "100644 blob 19cff02a5d5190136c56ceed764a2da690527524"
+      ]
+    },
+    "scripts/macos/native_reference.py": {
+      "reason": "Stage reference fixtures from the reviewed donor Git object and retain the independent Linux and Windows 66-case reference policy.",
+      "entries": [
+        null,
+        "100644 blob bc3922b51e82f013efa338c443dfc6785034bc43"
+      ]
+    },
+    "scripts/macos/package_release_candidate.py": {
+      "reason": "Keep QA-only universal signing and package inventory, update version and require donor and exact recursive dependency identity for QA source provenance.",
+      "entries": [
+        null,
+        "100644 blob 8aab8c74c5d8664121a9a3127911789d90b0fb7e"
+      ]
+    },
+    "scripts/macos/pluginval_evidence.py": {
+      "reason": "Keep the precise original Intel AU graphics assertion and retry evidence rules.",
+      "entries": [
+        null,
+        "100644 blob 53031b4124044c9e753294bf39f944d87a6ab2cc"
+      ]
+    },
+    "scripts/macos/policy.py": {
+      "reason": "Bind 1.4.2 AU metadata, released Mac VST3 class IDs, latency evidence and source profile while retaining artifact ownership checks.",
+      "entries": [
+        null,
+        "100644 blob 55bcc98e4868bfa75436fdab4edefc4abf690ebf"
+      ]
+    },
+    "scripts/macos/processes.py": {
+      "reason": "Preserve bounded subprocess management and process cleanup records.",
+      "entries": [
+        null,
+        "100644 blob 72e05af49cafdbdb127363c528883a03f79639ea"
+      ]
+    },
+    "scripts/macos/requirements-frontend.txt": {
+      "reason": "Preserve checksummed hosted CMake and Ninja frontend versions.",
+      "entries": [
+        null,
+        "100644 blob 1ceeafe59902a350272e5de9aa513a52cbf19fd0"
+      ]
+    },
+    "scripts/macos/source_profile_140.py": {
+      "reason": "Retain the historical source identity verification and Apple exception set.",
+      "entries": [
+        null,
+        "100644 blob fcfea805c28d2f637d5a7ae3373338018a9d9fa3"
+      ]
+    },
+    "scripts/macos/source_profile_140_manifest.json": {
+      "reason": "Retain the original reviewed 1.4.0 delta verbatim.",
+      "entries": [
+        null,
+        "100644 blob 113bb13297287ebc2552384f77093ae1a357071f"
+      ]
+    },
+    "scripts/macos/source_profile_142.py": {
+      "reason": "Verify the official published tag before hosted qualification and require exact donor, prior Mac, reviewed blob and dependency provenance.",
+      "entries": [
+        null,
+        "100644 blob 58259121fd511c0a361e21ef056b013fe94d4628"
+      ]
+    },
+    "scripts/macos/test_ci.py": {
+      "reason": "Keep previous harness controls and require the complete 1.4.2 native latency evidence and source-profile tests.",
+      "entries": [
+        null,
+        "100644 blob b429e88061eccb7fad1eb9aa9374a559b0771f75"
+      ]
+    },
+    "scripts/macos/test_package_release_candidate.py": {
+      "reason": "Keep candidate provenance negative controls and verify the current version.",
+      "entries": [
+        null,
+        "100644 blob 66ce0d4df9a8a506b7046f569a6e45634ca76ac6"
+      ]
+    },
+    "scripts/macos/test_processes.py": {
+      "reason": "Retain owned-process cleanup and timeout negative controls.",
+      "entries": [
+        null,
+        "100644 blob 33301a5d8bacd9741c1770353b4a6d6ea1d05780"
+      ]
+    },
+    "scripts/macos/test_source_profile_140.py": {
+      "reason": "Retain the historical manifest negative controls verbatim.",
+      "entries": [
+        null,
+        "100644 blob dc6ed7429203a08ab3dba8d363dcdde7b2f236d5"
+      ]
+    },
+    "scripts/macos/test_source_profile_142.py": {
+      "reason": "Check published donor identity, exact reviewed inventory, recursive pins, protected source and exact host latency evidence.",
+      "entries": [
+        null,
+        "100644 blob ab295b037c166d6fda247e4c374d2372513849a3"
+      ]
+    },
+    "scripts/macos/tsan_shards.py": {
+      "reason": "Retain the qualified Apple native TSan test inventory and finite shard policy.",
+      "entries": [
+        null,
+        "100644 blob 6d5e6c0feab5596e03b752e82e09395cfdc9109d"
+      ]
+    },
+    "third_party/fast_float/AUTHORS": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 60c9425823208d8fe9400445ffcd648cc03480fe"
+      ]
+    },
+    "third_party/fast_float/CONTRIBUTORS": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 4b705554c064299c99452484cf2ea332a0b9e28e"
+      ]
+    },
+    "third_party/fast_float/LICENSE-APACHE": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 26f4398f24999c3908a11653e3b5ba6f9d681123"
+      ]
+    },
+    "third_party/fast_float/LICENSE-BOOST": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 127a5bc39ba030c7cb99cc0aedc4f280ffe27310"
+      ]
+    },
+    "third_party/fast_float/LICENSE-MIT": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 2fb2a37ad7fda521092c8b7b16911176c3f8a81b"
+      ]
+    },
+    "third_party/fast_float/UPSTREAM.json": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob a86e6008397f796f26524dde18a33955de61cede"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/ascii_number.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 12c2fddcd3bced1364176daeb3b08b85c73f4595"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/bigint.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 74901e3956f2ee87ebd3d1db43b4dc358a6818bc"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/constexpr_feature_detect.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 6751afecd6bbea2819b8d5b4eb012642c41da670"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/decimal_to_binary.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 948768265eb3d0e513d1d5e0d11ace75f2be44c9"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/digit_comparison.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob c2c83b0cf5fbb25543e7aad41f77a43a55fa1d38"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/fast_float.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob eb822f58ed43c0683eb43a8bc7c48cdc5b6b7beb"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/fast_table.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 69f9b2c9245f63dc57884807391377e754b2bf99"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/float_common.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob 403eea1f2085c2e99c826e3bac9294cc373885a2"
+      ]
+    },
+    "third_party/fast_float/include/fast_float/parse_number.h": {
+      "reason": "Retain this exact vetted fast_float dependency blob and its provenance or license from the qualified Mac port.",
+      "entries": [
+        null,
+        "100644 blob ff9c53d09fae21664460e53aa9623a2002b196cc"
+      ]
+    }
+  }
+}

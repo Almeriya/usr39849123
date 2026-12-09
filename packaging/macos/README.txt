@@ -1,4 +1,4 @@
-SWARA XT 1.4.0 — macOS Universal AU + VST3 QA CANDIDATE
+SWARA XT 1.4.2 — macOS Universal AU + VST3 QA CANDIDATE
 NOT DEVELOPER ID SIGNED / NOT NOTARIZED / NOT A PUBLIC RELEASE
 
 Manual installation:
@@ -14,7 +14,7 @@ Alternative system-wide installer:
     /Library/Audio/Plug-Ins/VST3/Swara XT.vst3
 
 Do not mix component files or replace existing bundles piecemeal.
-AU: aumu / SwXT / MnTr. VST3: existing identity unchanged.
+AU: aumu / SwXT / MnTr. AU numeric version: 0x10402.
 Minimum deployment: macOS 11.0; binary: arm64 + x86_64.
 No standalone executable, Skin Editor, or copy protection is included.
 
@@ -22,5 +22,5 @@ Skin Examples contains loadable UI SVG/PNG/TXT examples and Decorations/.
 See Documentation/ for software GPL license, brand/panel attribution,
 font license, third-party notices and matching source instructions.
 
-QA builds use ad-hoc code signatures only. They have not passed release
-notarization or independent macOS native audio authority checks.
+QA builds use ad-hoc code signatures. See the hosted qualification result
+for this candidate's exact source revision.

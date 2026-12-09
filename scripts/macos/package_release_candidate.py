@@ -21,13 +21,13 @@ import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 
-from policy import check_bundle, digest, files_manifest, SEAL
+from policy import check_bundle, digest, files_manifest, JUCE_SHA, PRODUCT_VERSION, SEAL
+from source_profile_142 import DONOR_SHA, SUBMODULE_PINS, verify_submodules
 
-VERSION = '1.4.0'
-JUCE_SHA = 'e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8'
+VERSION = PRODUCT_VERSION
 FORMATS = ('Swara XT.component', 'Swara XT.vst3')
 PKG_ID = 'com.montronedsp.swaraxt.macosinstaller'
-PACKAGE_ROOT = 'Swara XT 1.4.0 macOS'
+PACKAGE_ROOT = f'Swara XT {VERSION} macOS'
 
 
 def require(ok, message):
@@ -76,7 +76,7 @@ def verify_candidate(candidate, source_sha, version):
             candidate.name == 'unsigned-universal', 'must use CI universal candidate directory')
     provenance = json.loads((candidate / 'provenance.json').read_text())
     for key, value in {
-        'source_sha': source_sha, 'version': version, 'formats': ['AU', 'VST3'],
+        'source_sha': source_sha, 'base_source_sha': DONOR_SHA, 'version': version, 'formats': ['AU', 'VST3'],
         'standalone': False, 'ci_bundle_signature': SEAL,
         'distribution_status': 'UNSIGNED_UNQUALIFIED_CANDIDATE',
     }.items():
@@ -202,27 +202,19 @@ def make_corresponding_source(repo, juce, source_sha, output):
     require(git(juce, 'rev-parse', 'HEAD') == JUCE_SHA, 'source archive JUCE pin mismatch')
     require(git(repo, 'status', '--porcelain') == '', 'source checkout is dirty')
     subs = run('git', '-C', repo, 'submodule', 'status', '--recursive')
-    parsed = []
-    for line in subs.splitlines():
-        require(line.startswith(' '), 'missing or modified source submodule')
-        fields = line[1:].split()
-        require(len(fields) >= 2, 'malformed submodule record')
-        relative = fields[1]
-        require(git(repo / relative, 'rev-parse', 'HEAD') == fields[0],
+    verify_submodules(subs)
+    for relative, expected in SUBMODULE_PINS.items():
+        require(git(repo / relative, 'rev-parse', 'HEAD') == expected,
                 'submodule pin mismatch: ' + relative)
-        parsed.append(relative)
-    require('third_party/shruthi-1' in parsed and
-            'third_party/shruthi-1/avrlib' in parsed,
-            'required Shruthi and avrlib sources not initialized')
     with tarfile.open(output, 'w:gz', format=tarfile.PAX_FORMAT) as writer:
         _git_archive(writer, repo, 'SwaraXT-source-' + VERSION)
-        for relative in parsed:
+        for relative in SUBMODULE_PINS:
             _git_archive(writer, repo / relative,
                          'SwaraXT-source-' + VERSION + '/' + relative)
         _git_archive(writer, juce, 'SwaraXT-source-' + VERSION + '/third_party/JUCE')
         data = ('SWARA XT corresponding source (QA)\nCommit: ' + source_sha +
                 '\nJUCE: ' + JUCE_SHA + '\nSubmodules:\n' +
-                '\n'.join(parsed) + '\n').encode()
+                '\n'.join(f'{path}: {sha}' for path, sha in SUBMODULE_PINS.items()) + '\n').encode()
         info = tarfile.TarInfo('SwaraXT-source-' + VERSION + '/QA_SOURCE_PROVENANCE.txt')
         info.size = len(data)
         info.mode = 0o644

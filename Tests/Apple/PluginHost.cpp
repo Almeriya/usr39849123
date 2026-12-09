@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 MontroneDSP
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <JuceHeader.h>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <memory>
@@ -16,6 +17,24 @@ void require(bool result, const char* message)
 void pump(int milliseconds)
 {
     juce::MessageManager::getInstance()->runDispatchLoopUntil(milliseconds);
+}
+
+void checkLatency(juce::AudioPluginInstance& plugin)
+{
+    struct Latency
+    {
+        int sampleRate;
+        int samples;
+    };
+    constexpr std::array<Latency, 3> expected {{ {44100, 16}, {48000, 18}, {96000, 35} }};
+    for (const auto& rate : expected)
+    {
+        plugin.prepareToPlay(rate.sampleRate, 128);
+        const auto reported = plugin.getLatencySamples();
+        plugin.releaseResources();
+        std::printf("Variant D latency: %d Hz, %d samples\n", rate.sampleRate, reported);
+        require(reported == rate.samples, "actual plugin reports the Variant D latency");
+    }
 }
 
 void render(juce::AudioPluginInstance& plugin)
@@ -112,6 +131,7 @@ int main(int argc, char** argv)
         first->getStateInformation(state);
         require(state.getSize() > 0, "actual plugin serializes state");
         second->setStateInformation(state.getData(), (int)state.getSize());
+        checkLatency(*first);
         render(*first);
         render(*second);
         editor(*first, juce::File(argv[3]));

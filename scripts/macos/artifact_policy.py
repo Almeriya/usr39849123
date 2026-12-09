@@ -55,9 +55,9 @@ def main():
     parser.add_argument('--commit-delta',action='store_true')
     args=parser.parse_args()
     if args.commit_delta:
-        from policy import BASE_SHA
+        from source_profile_142 import DONOR_SHA
         root = Path.cwd().resolve()
-        names = subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMRT','-z',BASE_SHA,'HEAD','--'])
+        names = subprocess.check_output(['git','diff','--name-only','--diff-filter=ACMRT','-z',DONOR_SHA,'HEAD','--'])
         paths = [root/path.decode() for path in names.split(b'\0') if path]
     else:
         root = Path(os.environ['RUNNER_TEMP']).resolve()

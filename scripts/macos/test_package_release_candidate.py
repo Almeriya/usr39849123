@@ -12,7 +12,7 @@ from package_release_candidate import VERSION, FORMATS, PKG_ID, copy_documentati
 
 class MacQaPackagingTests(unittest.TestCase):
     def test_product_constants(self):
-        self.assertEqual(VERSION, '1.4.0')
+        self.assertEqual(VERSION, '1.4.2')
         self.assertEqual(FORMATS, ('Swara XT.component', 'Swara XT.vst3'))
         self.assertEqual(PKG_ID, 'com.montronedsp.swaraxt.macosinstaller')
 

@@ -20,6 +20,7 @@ REPOSITORY_PRIVATE = 'false'
 JUCE_SHA = 'e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8'
 SDK_SHA = '9fad9770f2ae8542ab1a548a68c1ad1ac690abe0'
 SEAL = 'CI_AD_HOC_SEALED_NOT_DEVELOPER_ID_SIGNED'
+PRODUCT_VERSION = '1.4.2'
 BASE_SHA = 'c01f60cc6df322aafc4f3ecd2d7c2d73f84511ba'
 PRODUCTION_PARITY = 'EXACT_PARSER_AND_APPLE_ARM64_HOST_ARITHMETIC_EXCEPTIONS'
 HOST_ARITHMETIC = {
@@ -29,6 +30,10 @@ HOST_ARITHMETIC = {
     'Source/Engine/SampleRate/HostResampler.cpp': (
         'float DcBlocker::process(float sample) noexcept',
         'Keep the host DC recurrence rounded at each operation.'),
+}
+VST3_CLASSES = {
+    'Audio Module Class': 'ABCDEF019182FAEB4D6E547253775854',
+    'Component Controller Class': 'ABCDEF011234ABCD4D6E547253775854',
 }
 
 
@@ -142,8 +147,19 @@ def git_tree(source, ref):
 
 
 def compare_public(source, baseline, checkout_sha, base_sha):
-    from source_profile_140 import compare_source
+    from source_profile_142 import compare_source
     return compare_source(source, checkout_sha, base_sha)
+
+
+def verify_actual_host_output(output):
+    latency = re.findall(r'^Variant D latency: (\d+) Hz, (\d+) samples$', output, re.M)
+    require(latency == [('44100', '16'), ('48000', '18'), ('96000', '35')],
+            'Missing or incorrect native Variant D latency reports')
+    require('PASS: actual plugin two-instance audio/editor/state/reopen lifecycle' in output,
+            'Actual native plugin lifecycle incomplete')
+    require(not any(marker in output for marker in ('FAIL:', 'Sanitizer:', 'runtime error:',
+                                                      'JUCE Assertion failure', 'Leaked objects detected:')),
+            'Actual host runtime diagnostic')
 
 
 def check_bundle(bundle, version, architectures):
@@ -153,8 +169,9 @@ def check_bundle(bundle, version, architectures):
     files_manifest(bundle)
     info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
     identifier = info['CFBundleIdentifier']
-    suffix = '.component' if bundle.suffix == '.component' else '.vst3'
-    require(identifier in ('com.MontroneDSP.SwaraXT', 'com.MontroneDSP.SwaraXT' + suffix), 'Unexpected plugin identifier')
+    suffix = bundle.suffix
+    require(suffix in ('.component', '.vst3') and identifier == 'com.MontroneDSP.SwaraXT',
+            'Unexpected plugin identifier')
     require(info['CFBundleShortVersionString'] == version and info['CFBundleVersion'] == version, 'Inconsistent bundle/product version')
     name = info['CFBundleExecutable']
     require(Path(name).name == name and name not in ('', '.', '..'), 'Invalid bundle executable name')
@@ -172,6 +189,13 @@ def check_bundle(bundle, version, architectures):
     if suffix == '.component':
         units = info.get('AudioComponents', [])
         require(len(units) == 1 and all(units[0].get(k) == v for k, v in
-                [('type', 'aumu'), ('subtype', 'SwXT'), ('manufacturer', 'MnTr')]) and units[0]['version'] == 0x10400, 'Unexpected AU identity')
+                [('type', 'aumu'), ('subtype', 'SwXT'), ('manufacturer', 'MnTr')]) and units[0]['version'] == 0x10402, 'Unexpected AU identity')
+    else:
+        # JUCE 9.0.1 writes this manifest with trailing commas.
+        module = owned_path(bundle / 'Contents/Resources/moduleinfo.json', bundle).read_text()
+        entries = json.loads(re.sub(r',(?=\s*[}\]])', '', module))['Classes']
+        require(len(entries) == len(VST3_CLASSES)
+                and {entry['Category']: entry['CID'] for entry in entries} == VST3_CLASSES
+                and all(entry['Version'] == version for entry in entries), 'Unexpected VST3 class identity')
     return {'architectures': sorted(arches), 'executable_sha256': digest(executable),
             'bundle_identifier': identifier, 'version': version, 'minimum_macos': deployment}

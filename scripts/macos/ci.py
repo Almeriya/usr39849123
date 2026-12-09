@@ -21,10 +21,11 @@ import xml.etree.ElementTree as ET
 from login_context import run_login
 from policy import (require, hosted_root, owned_path, run_process, compare_public, files_manifest,
                     check_bundle, safe_extract_zip, safe_extract_tar, revision, SEAL, SDK_SHA,
-                    HOST_ARITHMETIC, PRODUCTION_PARITY, REPOSITORY, REPOSITORY_PRIVATE)
+                    HOST_ARITHMETIC, PRODUCTION_PARITY, REPOSITORY, REPOSITORY_PRIVATE,
+                    verify_actual_host_output)
 from infrastructure import PublicInfrastructure
 from dependency_overlay import apply as apply_dependency_overlay
-from native_reference import BASELINE_SHA
+from source_profile_142 import verify_submodules
 from pluginval_evidence import intel_au_graphics_abort, pluginval_debugger_reproduced, pluginval_passed
 
 JUCE_SHA = 'e18f7f506c0b96f2c738a0bcd7fe6467a5005ad8'
@@ -138,7 +139,7 @@ class Campaign(PublicInfrastructure):
                  'url.https://github.com/.insteadOf=git://github.com/',
                  'submodule', 'update', '--init', '--recursive'])
         submodules = subprocess.check_output(['git', 'submodule', 'status', '--recursive'], cwd=SOURCE, text=True, timeout=120)
-        require(all(line.startswith(' ') for line in submodules.splitlines()), "Qualification invariant: all(line.startswith(' ') for line in submodules.splitlines())")
+        verify_submodules(submodules)
         self.report['source_submodules'] = submodules.splitlines()
         require(not subprocess.check_output(['git', 'status', '--porcelain'], cwd=SOURCE, text=True, timeout=120).strip(), "Qualification invariant: not subprocess.check_output(['git', 'status', '--porcelain'], cwd=SOURCE, text=True).strip()")
         for name, argv in [('system', ['sw_vers']), ('architecture', ['uname', '-m']),
@@ -182,6 +183,8 @@ class Campaign(PublicInfrastructure):
                  '-DCMAKE_OSX_ARCHITECTURES=' + ('x86_64;arm64' if universal else self.args.arch),
                  '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0', '-DSWARAXT_JUCE_DIR=' + str(juce),
                  '-DSWARA_BUILD_STANDALONE=OFF', '-DSWARA_BUILD_SKIN_EDITOR=OFF',
+                 '-DSWARA_RATE_RESEARCH_VARIANT=D', '-DSWARA_HD_RESEARCH_PLUGIN=OFF',
+                 '-DSWARA_HOST_GROOVE_RESEARCH_PLUGIN=OFF', '-DSWARA_LIFECYCLE_RESEARCH_PLUGIN=OFF',
                  '-DSWARA_BUILD_TESTS=' + ('OFF' if universal else 'ON'),
                  # Typed BOOL survives unused-variable retention when SWARA_BUILD_TESTS=OFF
                  # (Qualification.cmake option() declarations are not loaded then).
@@ -196,7 +199,9 @@ class Campaign(PublicInfrastructure):
             require(selected and all(path.is_relative_to(build) for path in selected),
                     'Compiled Apple module was not redirected into the build: ' + module)
         cache = (build / 'CMakeCache.txt').read_text()
-        for setting in ['SWARA_BUILD_STANDALONE:BOOL=OFF', 'SWARA_BUILD_SKIN_EDITOR:BOOL=OFF']:
+        for setting in ['SWARA_BUILD_STANDALONE:BOOL=OFF', 'SWARA_BUILD_SKIN_EDITOR:BOOL=OFF',
+                        'SWARA_RATE_RESEARCH_VARIANT:STRING=D', 'SWARA_HD_RESEARCH_PLUGIN:BOOL=OFF',
+                        'SWARA_HOST_GROOVE_RESEARCH_PLUGIN:BOOL=OFF', 'SWARA_LIFECYCLE_RESEARCH_PLUGIN:BOOL=OFF']:
             require(setting in cache, 'Qualification invariant: setting in cache')
         share_juce, share_production = require_share_test_cache(cache, universal)
         self.report['share_test_juce'] = share_juce
@@ -468,8 +473,8 @@ class Campaign(PublicInfrastructure):
                     host_codes.append(self.external_validation(bundle, fmt))
                 code = self.run('actual-' + fmt, [host, fmt, bundle, self.root / (fmt + '-editor.png')], expected=None, timeout=600, login=True)
                 text = (self.root / ('actual-' + fmt + '.log')).read_text(errors='replace')
-                require(code == 0 and 'PASS: actual plugin two-instance audio/editor/state/reopen lifecycle' in text, 'Actual native plugin lifecycle incomplete')
-                require(not any(m in text for m in ('FAIL:', 'Sanitizer:', 'runtime error:', 'JUCE Assertion failure', 'Leaked objects detected:')), 'Actual host runtime diagnostic')
+                require(code == 0, 'Actual native plugin host failed')
+                verify_actual_host_output(text)
                 self.report['actual_hosts'][fmt] = 'PASS'
                 host_codes.append(code)
             finally:

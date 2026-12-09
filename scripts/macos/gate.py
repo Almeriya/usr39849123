@@ -9,7 +9,8 @@ import xml.etree.ElementTree as ET
 
 from native_reference import BASELINE_SHA, TESTS
 from pluginval_evidence import verify_pluginval
-from policy import require, digest, owned_path, JUCE_SHA, SDK_SHA, SEAL, PRODUCTION_PARITY
+from policy import require, digest, owned_path, JUCE_SHA, SDK_SHA, SEAL, verify_actual_host_output
+from source_profile_142 import compare_source
 
 FOCUSED_REGRESSIONS = {
     ('arm64', 'tsan'): {'SwaraXTClassicDcBypassDifferential': 'SwaraXTClassicDcBypassDifferential'},
@@ -40,6 +41,8 @@ def inspect_ctest(path, expected):
 
 def evaluate(root, args):
     root = Path(root).resolve()
+    source = Path(__file__).resolve().parents[2]
+    source_parity = compare_source(source, args.source_sha, args.base_source_sha)
     require(args.mode in ('preflight', 'build', 'focused', 'smoke', 'full'), 'Unknown qualification mode')
     if os.environ.get('GITHUB_ACTIONS') == 'true':
         required_jobs = {'PREFLIGHT': 'success', 'UNIVERSAL': 'skipped', 'SMOKE': 'skipped', 'NATIVE': 'skipped', 'FOCUSED': 'skipped'}
@@ -78,9 +81,7 @@ def evaluate(root, args):
         require(data['run_id'] == os.environ['GITHUB_RUN_ID'] and data['run_attempt'] == os.environ['GITHUB_RUN_ATTEMPT'], 'Report run/attempt mismatch')
         require(data['repository'] == 'Almeriya/usr39849123' and data['execution_mode'] == args.mode, 'Report repository/mode mismatch')
         require(data['juce_sha'] == JUCE_SHA and data['standalone'] is False, 'Dependency/format mismatch')
-        require(data['source_parity']['production_parity'] == PRODUCTION_PARITY and
-                data['source_parity']['base_source_sha'] == args.base_source_sha and
-                data['source_parity']['checkout_sha'] == args.source_sha, 'Missing product source parity')
+        require(data['source_parity'] == source_parity, 'Missing product source parity')
         require(data['xcode_version'].startswith('Xcode 16.4\n') and data['compiler_version'] and data['macos_version'].startswith('15.'), 'Unreviewed native toolchain')
         expected_decision = {'preflight': 'PREFLIGHT_PASS', 'universal': 'BUILD_PASS_UNQUALIFIED',
             'focused': 'FOCUSED_NATIVE_REFERENCE_PASS',
@@ -103,8 +104,7 @@ def evaluate(root, args):
             for fmt in ('AU', 'VST3'):
                 require(commands.get('actual-' + fmt) == 0, 'Actual host failed')
                 text = (report_path.parent / ('actual-' + fmt + '.log')).read_text(errors='replace')
-                require('PASS: actual plugin two-instance audio/editor/state/reopen lifecycle' in text and
-                        not any(m in text for m in ('FAIL:', 'Sanitizer:', 'runtime error:', 'JUCE Assertion failure', 'Leaked objects detected:')), 'Actual host diagnostic/incomplete evidence')
+                verify_actual_host_output(text)
             cleanups = list(report_path.parent.glob('owned-login-*/cleanup.json'))
             require(bool(cleanups) and all(json.loads(p.read_text())['exit_code'] == 0 for p in cleanups), 'Login worker cleanup incomplete')
         if data['stage'] == 'tests':
