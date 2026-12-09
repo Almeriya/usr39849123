@@ -38,7 +38,8 @@ jobs:
         shell: bash
         run: bash Tests/Qualification/M03R02/run.sh
       - name: Scan the synthetic Test G control evidence
-        if: success()
+        id: scan
+        if: always()
         env:
           SWARA_UPLOAD_PATHS: |
             ${{ runner.temp }}/m03-r02/evidence/test-g*.f32le
@@ -46,7 +47,7 @@ jobs:
             ${{ runner.temp }}/m03-r02/evidence/firmware-compile.s
         run: python -B scripts/macos/artifact_policy.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: success()
+        if: '!cancelled() && steps.scan.outcome == ''success'''
         with:
           name: r02-controls-${{ github.sha }}
           path: |

@@ -20,6 +20,13 @@ set_source_files_properties("${CMAKE_SOURCE_DIR}/Source/Engine/SwaraXtEngine.cpp
     PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 '''
 PRAGMA = '#pragma clang fp contract(off)'
+GROUPS = {
+    'board': (CORE, ('float process(float input, int iterations) noexcept',)),
+    'coupling': (CORE, ('double previewLow(double x) const noexcept',
+                       'double low(double x) noexcept')),
+    'ota': (POLE, ('Evaluation evaluateStage(',)),
+    'control': (CORE, ('void advanceControlSample() noexcept',)),
+}
 
 
 def insert(original, anchor, change):
@@ -29,15 +36,18 @@ def insert(original, anchor, change):
 
 def scoped(original, signature):
     index = original.index('{', original.index(signature)) + 1
-    return original[:index] + '\n' + PRAGMA + original[index:]
+    return original[:index] + '\n' + PRAGMA + '\n' + original[index:]
 
 
-def board_functions(original):
-    for signature in ('float process(float input, int iterations) noexcept',
-                      'double previewLow(double x) const noexcept',
-                      'void advanceControlSample() noexcept'):
-        original = scoped(original, signature)
-    return original
+def scoped_groups(inputs, names):
+    changes = {}
+    for name in names:
+        path, signatures = GROUPS[name]
+        text = changes.get(path, inputs[path])
+        for signature in signatures:
+            text = scoped(text, signature)
+        changes[path] = text
+    return changes
 
 
 def vca_expression(original):
@@ -88,13 +98,17 @@ def controls(root, source, binary):
         return outcome['matches_pinned'] and not failures and run.returncode==0
 
     try:
-        engine = replay('engine', {CM:inputs[CM] + ENGINE_CONTROL})
-        vca = replay('vca', {CORE:vca_expression(inputs[CORE])})
-        if not vca:
-            control = replay('control', {CORE:scoped(inputs[CORE], 'void advanceControlSample() noexcept')})
-            if not control and engine:
-                replay('circuit', {CORE:board_functions(inputs[CORE]),
-                                   POLE:scoped(inputs[POLE], 'Evaluation evaluateStage(')})
+        if replay('engine', {CM:inputs[CM] + ENGINE_CONTROL}):
+            names = tuple(GROUPS)
+            for name in ('ota', 'board', 'coupling'):
+                if replay(name, scoped_groups(inputs, (name,))):
+                    break
+            else:
+                if replay('circuit', scoped_groups(inputs, names)):
+                    for remove in ('control','coupling','ota','board'):
+                        remaining = tuple(name for name in names if name != remove)
+                        if remaining and replay('plus-'.join(remaining), scoped_groups(inputs, remaining)):
+                            names = remaining
     finally:
         (root/'evidence/control-results.json').write_text(json.dumps(outcomes,indent=2)+'\n')
 
