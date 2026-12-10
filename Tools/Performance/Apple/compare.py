@@ -124,7 +124,7 @@ def compare(args, prepare=None, launch=None):
     report = {'environment': environment(), 'format': args.format, 'pilot': args.pilot,
               'binaries': {label: identity(path) for label, path in
                            [('host', args.host), ('A', args.a), ('B', args.b)]},
-              'exactness': [], 'timing': [], 'decision': 'INCOMPLETE'}
+              'exactness': [], 'timing': [], 'timing_conditions': [], 'decision': 'INCOMPLETE'}
     for binary in report['binaries'].values():
         if binary['architecture'] != report['environment']['architecture']:
             raise RuntimeError('Expected only the executing native architecture')
@@ -162,7 +162,10 @@ def compare(args, prepare=None, launch=None):
         print(f'{args.format} timing trial {trial + 1}/{args.rounds}', flush=True)
         for label, path in members:
             bundle = prepare(path) if prepare else path
+            start_thermal = command('pmset', '-g', 'therm')
             by_trial[label] = [execute(args, bundle, case, f'time-{trial:02}-{label}', False, launch)[1] for case in workloads]
+            report['timing_conditions'].append({'trial': trial, 'label': label, 'thermal_before': start_thermal,
+                                                'thermal_after': command('pmset', '-g', 'therm')})
         for case, a, b, control in zip(workloads, by_trial['A'], by_trial['B'], by_trial['control'], strict=True):
             if any(len({result[key] for result in (a, b, control)}) > 1 for key in ('audio_hash', 'state_sha256')):
                 raise RuntimeError(f'Deterministic timing replay failed for {case}')
