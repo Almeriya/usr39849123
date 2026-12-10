@@ -5,7 +5,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
+#if (defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)) \
+    || (defined(__APPLE__) && defined(__clang__) && defined(__x86_64__))
 #include <xmmintrin.h>
 #endif
 
@@ -164,6 +165,9 @@ public:
 #if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
         double filtered = .68 * mixer + zeroControlledTanh(biasCurrent, 68000 * biasCurrent,
             feedbackArgument(estimate));
+#elif defined(__APPLE__) && defined(__clang__) && defined(__x86_64__)
+        double filtered = .68 * mixer + appleIntelZeroControlledTanh(biasCurrent, 68000 * biasCurrent,
+            feedbackArgument(estimate));
 #else
         double filtered = .68 * mixer + feedback(estimate);
 #endif
@@ -186,6 +190,31 @@ public:
         return static_cast<float>(lastOutput_);
     }
 private:
+#if defined(__APPLE__) && defined(__clang__) && defined(__x86_64__)
+    static double appleIntelZeroControlledTanh(double control, double gain, double argument) noexcept
+    {
+        constexpr std::uint64_t sign = 0x8000000000000000ull;
+        std::uint64_t controlBits;
+        std::memcpy(&controlBits, &control, sizeof controlBits);
+        if ((controlBits & ~sign) == 0)
+        {
+            std::uint64_t argumentBits;
+            std::memcpy(&argumentBits, &argument, sizeof argumentBits);
+            const auto magnitude = argumentBits & ~sign;
+            // Require [2^-10, 8], round-to-nearest, masked exceptions, DAZ/FTZ,
+            // and an already-set inexact flag. Retain libSystem outside this domain.
+            if (magnitude >= 0x3f50000000000000ull && magnitude <= 0x4020000000000000ull
+                && (_mm_getcsr() & 0x0000ffe0u) == 0x00009fe0u)
+            {
+                const auto zeroBits = (controlBits ^ argumentBits) & sign;
+                double zero;
+                std::memcpy(&zero, &zeroBits, sizeof zero);
+                return zero;
+            }
+        }
+        return gain * std::tanh(argument);
+    }
+#endif
 #if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
     static double zeroControlledTanh(double control, double gain, double argument) noexcept
     {
