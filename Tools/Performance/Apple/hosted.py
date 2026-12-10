@@ -99,16 +99,20 @@ def configure_build(source, build, juce, arch, raw):
             output=raw / f'{build.name}-compile-and-link.txt')
 
 
-def verify_profile(root, arch):
+def verify_profile(arch):
     head = os.environ['GITHUB_SHA']
     require(os.environ['GITHUB_REF'] == f'refs/heads/ci/classic-apple-perf-r01/{head}', 'Expected reviewed exact research ref')
     require(git('rev-parse', 'HEAD') == head and not git('status', '--porcelain'), 'Research checkout mismatch')
-    require(git('rev-parse', 'HEAD^') == BASELINE, 'Research tooling must start from the qualified baseline')
+    require(git('merge-base', BASELINE, head) == BASELINE, 'Research tooling must start from the qualified baseline')
+    changed = git('diff', '--name-only', BASELINE, head).splitlines()
+    require(changed and all(path.startswith('Tools/Performance/Apple/') or
+                            path == '.github/workflows/macos-classic-apple-perf-r01.yml' for path in changed),
+            'Unexpected research delta outside the isolated benchmark and workflow')
     host = environment()
     require(sys.platform == 'darwin' and host['architecture'] == arch and host['macos'].startswith('15.')
             and host['xcode'].startswith('Xcode 16.4\n'), 'Reviewed native macOS and Xcode 16.4 required')
     require(run(['cmake', '--version']).stdout.splitlines()[0] == 'cmake version 3.31.6', 'Unexpected CMake')
-    require(run(['ninja', '--version']).stdout.strip() == '1.11.1', 'Unexpected Ninja')
+    require(run(['ninja', '--version']).stdout.strip() == '1.11.1.git.kitware.jobserver-1', 'Unexpected Ninja')
     return {'environment': host, 'research_revision': head, 'baseline_revision': BASELINE,
             'baseline_tree': BASELINE_TREE, 'historical_tree': HISTORICAL_TREE, 'juce': JUCE_SHA,
             'run_id': os.environ['GITHUB_RUN_ID'], 'run_attempt': os.environ['GITHUB_RUN_ATTEMPT']}
@@ -179,7 +183,7 @@ def profile(host, bundle, raw):
 def campaign(root, arch):
     raw = root / 'raw'
     raw.mkdir()
-    receipt = verify_profile(root, arch)
+    receipt = verify_profile(arch)
     save(raw / 'provenance.json', receipt)
     source = source_pair(root)
     juce = root / 'JUCE'
