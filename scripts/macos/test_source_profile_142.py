@@ -1,5 +1,6 @@
 # SPDX-FileCopyrightText: 2026 MontroneDSP
 # SPDX-License-Identifier: GPL-3.0-or-later
+import copy
 import io
 import json
 from pathlib import Path
@@ -7,7 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from policy import git_tree, verify_actual_host_output
-from source_profile_142 import DONOR_SHA, MANIFEST, MANIFEST_PATH, SUBMODULE_PINS, validate_tree, verify_published_donor, verify_submodules
+from source_profile_142 import (DONOR_SHA, INTEL_FEEDBACK_SOURCE, MANIFEST, MANIFEST_PATH,
+                                SUBMODULE_PINS, validate_tree, verify_published_donor, verify_submodules)
 
 
 class Mac142SourceProfileTests(unittest.TestCase):
@@ -34,6 +36,28 @@ class Mac142SourceProfileTests(unittest.TestCase):
                      'third_party/shruthi-1'):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 validate_tree(self.before, {**self.after, path: '100644 blob substituted'}, self.manifest)
+
+    def test_parity_and_intel_optimization_each_require_their_exact_inventory(self):
+        profile = self.manifest['intel_feedback_optimization']
+        changes = profile['reviewed_changes']
+        optimized = {**self.after, **{path: record['entries'][1] for path, record in changes.items()}}
+        self.assertEqual(validate_tree(self.before, self.after, self.manifest), {})
+        self.assertEqual(validate_tree(self.before, optimized, self.manifest), changes)
+        for path in (*changes, 'Source/Engine/Filter/Circuit/Ir3109Pole.h',
+                     'Source/Engine/SampleRate/HostResampler.cpp', 'Tests/Parity/SelectedAudioGoldens.h',
+                     'scripts/macos/gate.py'):
+            with self.subTest(path=path), self.assertRaises(RuntimeError):
+                validate_tree(self.before, {**optimized, path: '100644 blob substituted'}, self.manifest)
+        with self.assertRaises(RuntimeError):
+            validate_tree(self.before, {**optimized, INTEL_FEEDBACK_SOURCE: self.after[INTEL_FEEDBACK_SOURCE]}, self.manifest)
+
+    def test_intel_optimization_profile_cannot_authorize_another_arithmetic_blob(self):
+        manifest = copy.deepcopy(self.manifest)
+        changes = manifest['intel_feedback_optimization']['reviewed_changes']
+        changes[INTEL_FEEDBACK_SOURCE]['entries'][1] = '100644 blob substituted'
+        optimized = {**self.after, **{path: record['entries'][1] for path, record in changes.items()}}
+        with self.assertRaisesRegex(RuntimeError, 'Incorrect reviewed Intel arithmetic blob'):
+            validate_tree(self.before, optimized, manifest)
 
     def test_canonical_tag_must_be_published_and_match_the_donor(self):
         tag = 'refs/tags/v1.4.2'

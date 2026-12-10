@@ -107,6 +107,43 @@ void windowsMathContracts() {
 }
 #endif
 
+#if defined(__APPLE__) && defined(__clang__) && defined(__x86_64__)
+void appleIntelMathContracts() {
+    const auto originalFlags = _mm_getcsr();
+    const int originalError = errno;
+    const auto least = std::numeric_limits<double>::denorm_min();
+    const auto inf = std::numeric_limits<double>::infinity();
+    const auto nan = std::numeric_limits<double>::quiet_NaN();
+    const auto compare = [&](unsigned mode, double bias, double argument) {
+        const volatile double input = argument;
+        const volatile double gain = 68000 * bias;
+        _mm_setcsr(mode);
+        errno = 123;
+        const volatile double expected = gain * std::tanh(input);
+        const auto expectedFlags = _mm_getcsr();
+        const int expectedError = errno;
+        _mm_setcsr(mode);
+        errno = 123;
+        const volatile double actual = Access::appleIntelFinalFeedback(bias, gain, input);
+        const auto actualFlags = _mm_getcsr();
+        const int actualError = errno;
+        _mm_setcsr(originalFlags);
+        errno = originalError;
+        check(exact(actual, expected) && actualFlags == expectedFlags && actualError == expectedError,
+              "Apple Intel final feedback preserves libSystem output and floating-point status");
+    };
+    for (unsigned rounding : {0u, 0x2000u, 0x4000u, 0x6000u})
+        for (unsigned denormals : {0u, 0x40u, 0x8000u, 0x8040u})
+            for (unsigned status : {0u, 0x20u, 0x3fu})
+                for (double bias : {0.0, -0.0, least, .03125})
+                    for (double argument : {0.0, -0.0, least, -least, 0x1p-10, -0x1p-10, .25, -.25,
+                                            8.0, -8.0, std::nextafter(8.0, inf), inf, -inf, nan})
+                        compare(0x1f80u | rounding | denormals | status, bias, argument);
+    for (int i = 0; i < 8192; ++i)
+        compare(0x9fe0u, i % 2 == 0 ? 0.0 : -0.0, (i - 4096) / 512.0);
+}
+#endif
+
 enum class Wave { impulse, step, sine, saw, square, noise, twoTone, release, silence };
 const char* waveName(Wave wave) {
     const char* names[] {"impulse", "step", "sine", "saw", "square", "noise", "two-tone", "release", "silence"};
@@ -407,6 +444,9 @@ int main(int argc, char** argv) {
     cutoffCoefficientContracts();
 #if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
     windowsMathContracts();
+#endif
+#if defined(__APPLE__) && defined(__clang__) && defined(__x86_64__)
+    appleIntelMathContracts();
 #endif
     const bool measure = argc > 1;
     const std::string prefix = measure ? argv[1] : "";

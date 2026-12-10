@@ -125,6 +125,11 @@ struct Ir3109SolverAccess {
     static double windowsExp2(double exponent) noexcept { return Core::referenceExp2(exponent); }
 #endif
 #endif
+#if defined(__APPLE__) && defined(__clang__) && defined(__x86_64__)
+    static double appleIntelFinalFeedback(double bias, double gain, double argument) noexcept {
+        return Core::appleIntelZeroControlledTanh(bias, gain, argument);
+    }
+#endif
     static std::array<double, 23> state(const Core& board) noexcept {
         std::array<double, 23> result{};
         size_t i = 0;

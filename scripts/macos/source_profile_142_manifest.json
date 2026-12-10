@@ -481,5 +481,46 @@
         "100644 blob ff9c53d09fae21664460e53aa9623a2002b196cc"
       ]
     }
+  },
+  "intel_feedback_optimization": {
+    "parity_baseline_commit": "104a7b5f10935980be4990bf2b1178ce552fc0c7",
+    "parity_baseline_tree": "debe4a1483a7b244ef5b5d63a2cdd4cc2e514507",
+    "reviewed_changes": {
+      "Source/Engine/Filter/Circuit/Ir3109BoardCore.h": {
+        "reason": "Guard only the Intel Apple libSystem final feedback call when signed zero control, normal bounded argument, and the reviewed MXCSR state permit exact signed zero.",
+        "entries": [
+          "100644 blob 0ecbf688fe9fa509978faf294914c88cdfc57d17",
+          "100644 blob 112f5d85f8401e6c1c3a06ede2c5bd565c11ee23"
+        ]
+      },
+      "Tests/Filter/Ir3109SolverReference.h": {
+        "reason": "Expose the guarded Intel feedback path to the established circuit test access.",
+        "entries": [
+          "100644 blob d47322093ade84ee84ca68972e672dcfb16d1f41",
+          "100644 blob 64bafbd505b5dbc7bdf23f739078da7db8b874ad"
+        ]
+      },
+      "Tests/Filter/ProductionSolverTestsMain.cpp": {
+        "reason": "Compare Intel feedback result bits and floating-point status with libSystem across normal and exceptional arguments.",
+        "entries": [
+          "100644 blob c887ae6f0949c72f1be1cfb16700aa9942500000",
+          "100644 blob 6fa474b6332904cb5b7b3e0fa718551b94f4b10e"
+        ]
+      },
+      "scripts/macos/source_profile_142.py": {
+        "reason": "Verify the explicit Intel optimization profile against the frozen parity tree while retaining the original qualification authority.",
+        "entries": [
+          "100644 blob 17177bcd1fa5766c6af662e62b1d77ffc038f5bc",
+          "100644 blob c09f5c1209fef6a5656104db4e99c0323078078c"
+        ]
+      },
+      "scripts/macos/test_source_profile_142.py": {
+        "reason": "Verify the separate exact Intel inventory and reject unauthorized production, reference, and harness changes.",
+        "entries": [
+          "100644 blob 69b61e7e564180eafca3d058489985c644b5cd65",
+          "100644 blob 973abb6b8dfe1653d93d0423f32542d1d1f75d58"
+        ]
+      }
+    }
   }
 }
