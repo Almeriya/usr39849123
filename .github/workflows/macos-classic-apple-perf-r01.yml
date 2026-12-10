@@ -1,0 +1,76 @@
+# SPDX-FileCopyrightText: 2026 MontroneDSP
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Classic Apple performance research
+
+on:
+  push:
+    branches:
+      - 'ci/classic-apple-perf-r01/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: classic-apple-perf-r01-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  research:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    name: ${{ matrix.target.arch }} native research pilot
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - {arch: arm64, runner: macos-15}
+          - {arch: x86_64, runner: macos-15-intel}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      TARGET_ARCH: ${{ matrix.target.arch }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Pinned frontend and exact research ref
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/ci/classic-apple-perf-r01/$GITHUB_SHA"
+          python3 -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+      - name: Native comparison, reference verification and profiling
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        shell: bash
+        run: python3 -B Tools/Performance/Apple/hosted.py "$TARGET_ARCH" "$RUNNER_TEMP/swara-classic-research"
+      - name: Credential scan and encrypt private research evidence
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/swara-classic-research"
+          test -d "$root/raw" || exit 0
+          umask 077
+          archive="$root/private-research.tar.gz"
+          tar -czf "$archive" -C "$root" raw
+          SWARA_UPLOAD_PATHS="$archive" python3 -B scripts/macos/artifact_policy.py
+          openssl_bin="$(brew --prefix openssl@3)/bin/openssl"
+          "$openssl_bin" cms -encrypt -binary -aes-256-gcm -outform DER -in "$archive" \
+            -out "$root/research.cms" Tools/Performance/Apple/evidence-recipient.txt
+          SWARA_UPLOAD_PATHS="$root/research.cms" python3 -B scripts/macos/artifact_policy.py
+      - name: Retain encrypted research evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: classic-apple-research-${{ matrix.target.arch }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/swara-classic-research/research.cms
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: warn
