@@ -168,7 +168,7 @@ def profile(host, bundle, raw):
         with Path(f'{prefix}.log').open('wb') as log:
             child = subprocess.Popen(list(map(str, argv)), stdout=log, stderr=subprocess.STDOUT)
             try:
-                time.sleep(0.7)
+                time.sleep(2)
                 sampled = run(['/usr/bin/sample', child.pid, 2, 1, '-file', f'{prefix}.sample.txt'],
                               output=Path(f'{prefix}.sampler.log'), timeout=20, check=False)
                 code = child.wait(timeout=180)
@@ -193,14 +193,19 @@ def campaign(root, arch):
     require(git('rev-parse', 'HEAD', cwd=juce) == JUCE_SHA, 'Unexpected JUCE revision')
     receipt['dependency_overlay'] = apply_overlay(juce, root)
     authority = stage_authority(source['B'], root / 'authority')
+    runtime = root / 'apple-libm-contract'
+    run(['xcrun', 'clang++', '-std=c++17', '-O3', '-arch', arch, '-mmacosx-version-min=11.0',
+         TOOLS / 'LibmContract.cpp', '-o', runtime])
+    run([runtime], output=raw / 'libm-contract.csv')
     binaries = {}
     for config, tree in source.items():
         print(f'{arch} compiling comparison {config}', flush=True)
         build = root / f'build-{config}'
         configure_build(tree, build, juce, arch, raw)
         ct_report = raw / f'{config}-exactness.xml'
-        run(['ctest', '--test-dir', build, '-R', TEST_PATTERN, '--output-on-failure', '--output-junit', ct_report],
-            output=raw / f'{config}-exactness.log', timeout=900)
+        run(['ctest', '--test-dir', build, '-R', TEST_PATTERN, '--output-on-failure', '--no-tests=error',
+             '--test-output-size-passed', '16777216', '--test-output-size-failed', '16777216',
+             '--output-junit', ct_report], output=raw / f'{config}-exactness.log', timeout=900)
         reference = verify_junit(authority, ct_report)
         save(raw / f'{config}-reference.json', reference)
         require(all(row['matches_released_windows'] and row['matches_released_linux'] for row in reference['family_results'].values()),
@@ -231,9 +236,13 @@ def campaign(root, arch):
         for format in ('VST3', 'AU'):
             args = argparse.Namespace(format=format, a=binaries['A'][format], b=binaries['B'][format], host=host,
                                       output=raw / format, pilot=True, exact_callbacks=80, timing_callbacks=600, rounds=5)
-            result = compare(args, prepare=(lambda path: managed.select(path, discovery)) if format == 'AU' else None,
-                             launch=managed.launch if format == 'AU' else None)
-            receipt[format] = {'decision': result['decision'], 'exact_cases': len(result['exactness'])}
+            try:
+                result = compare(args, prepare=(lambda path: managed.select(path, discovery)) if format == 'AU' else None,
+                                 launch=managed.launch if format == 'AU' else None)
+                receipt[format] = {'decision': result['decision'], 'exact_cases': len(result['exactness'])}
+            except (RuntimeError, subprocess.SubprocessError) as failure:
+                receipt[format] = {'decision': 'HARNESS_OR_EXECUTION_FAILED', 'error': str(failure)}
+                print(f'{format} research failure retained in encrypted evidence', flush=True)
             save(raw / 'provenance.json', receipt)
         profile(host, binaries['B']['VST3'], raw)
         return 0 if all(receipt[format]['decision'] == 'PAIRED_TIMING_COMPLETE' for format in ('VST3', 'AU')) else 1
