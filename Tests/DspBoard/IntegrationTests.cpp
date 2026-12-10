@@ -57,7 +57,7 @@ void stateTests()
     set(p,IDs::filterModel,1);set(p,IDs::dspFxProgram,15);set(p,IDs::dspFxParam2,63);
     p.setStateInformation(old.getData(),static_cast<int>(old.getSize()));process(p);
     require(get(p,IDs::filterModel)==0 && get(p,IDs::dspFxProgram)==0,"old DAW state overrides current Board");
-    require(p.getTailLengthSeconds() >= FilterRateConverter::kLatency / SwaraXtEngine::kInternalSampleRate,
+    require(p.getTailLengthSeconds() >= InstrumentRateConverter::kLatency / SwaraXtEngine::kInternalSampleRate,
         "Classic restore retains the required conversion tail");
     set(p,IDs::filterModel,1);set(p,IDs::dspFxProgram,15);set(p,IDs::dspFxParam1,99);set(p,IDs::dspFxParam2,0);set(p,IDs::dspBoardRouting,3);
     for(int i=0;i<8;++i)process(p,512,i==0);
@@ -188,6 +188,7 @@ void compatibilityChoiceSafety()
 void dormantModulationTest()
 {
     SwaraXtAudioProcessor p;
+    p.engineForTests().setFirmwareLifecycleForTests(swaraxt::SwaraXtEngine::FirmwareLifecycle::legacy);
     set(p,IDs::filterModel,1);set(p,IDs::dspFxProgram,15);set(p,IDs::dspFxParam2,63);
     set(p,IDs::dspBoardRouting,4);
     for(int row=1;row<=12;++row)set(p,("mod.row"+juce::String(row)+".amount").toRawUTF8(),0);
@@ -246,6 +247,7 @@ void headroomAndTailTests()
     for(int choice:{0,6})
     {
         SwaraXtAudioProcessor p;
+        p.engineForTests().setFirmwareLifecycleForTests(swaraxt::SwaraXtEngine::FirmwareLifecycle::legacy);
         set(p,IDs::filterModel,1);set(p,IDs::dspFxProgram,float(choice));
         set(p,IDs::dspBoardRouting,4);set(p,IDs::dspFxParam1,127);set(p,IDs::dspFxParam2,63);
         set(p,IDs::env2Release,0);p.prepareToPlay(48000,512);

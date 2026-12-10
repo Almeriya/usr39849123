@@ -51,7 +51,7 @@ class PolyphaseFirResampler {
     }
 
     void reset(float previousInput = 0.0f) noexcept;
-    void setStep(double internalRate, double hostRate) noexcept;
+    void setStep(double internalRate, double hostRate, bool antiAlias = true) noexcept;
     void push(float sample) noexcept;
     // Grows with the whole-sample phase debt, exactly like the Hermite reader.
     // Once the queue can no longer satisfy this, the caller knows the stream
@@ -62,6 +62,10 @@ class PolyphaseFirResampler {
     // minimum, so a target equal to it would stall the producer.
     int queueTargetSize() const noexcept { return kTaps + 8; }
     float readInterpolated() noexcept;
+    void consumeSilentSample() noexcept
+    {
+        if (advanceReadWindow()) fraction_ += step_;
+    }
     int size() const noexcept { return size_; }
     bool isConstant(float level) const noexcept;
     // Discard sounding history without moving either cursor or the fractional phase.
@@ -106,6 +110,7 @@ class PolyphaseFirResampler {
     int readIndex_ = 0;
     int writeIndex_ = 0;
     int size_ = 0;
+    bool advanceReadWindow() noexcept;
     double fraction_ = 0.0;
     double step_ = 1.0;
     double stopbandDb_ = 100, requestedCutoff_ = 1, designedCutoff_ = 1;
@@ -205,13 +210,13 @@ bool PolyphaseFirResampler<T, P, I>::isConstant(float level) const noexcept
 }
 
 template <int T, int P, bool I>
-void PolyphaseFirResampler<T, P, I>::setStep(double internalRate, double hostRate) noexcept
+void PolyphaseFirResampler<T, P, I>::setStep(double internalRate, double hostRate, bool antiAlias) noexcept
 {
     const double safeHost = std::isfinite(hostRate) && hostRate > 1.0 ? hostRate : 44100.0;
     const double safeInternal = std::isfinite(internalRate) && internalRate > 1.0 ? internalRate : safeHost;
     // A half-transition of 4 Fs/T places the 100 dB Kaiser stopband before
     // the lower output Nyquist. Production T=256 supports hosts >= 8 kHz.
-    const double outputCutoff = safeHost < safeInternal
+    const double outputCutoff = antiAlias && safeHost < safeInternal
         ? std::max(0.001, safeHost / safeInternal - 8.0 / kTaps) : 1.0;
     const double desiredCutoff = std::min(requestedCutoff_, outputCutoff);
     if (desiredCutoff != designedCutoff_) design(stopbandDb_, desiredCutoff);
@@ -248,10 +253,10 @@ int PolyphaseFirResampler<T, P, I>::minimumReadableSize() const noexcept
 }
 
 template <int T, int P, bool I>
-float PolyphaseFirResampler<T, P, I>::readInterpolated() noexcept
+bool PolyphaseFirResampler<T, P, I>::advanceReadWindow() noexcept
 {
     if (size_ < kTaps)
-        return 0.0f;
+        return false;
 
     const int maxAdvances = 2 + static_cast<int>(std::ceil(step_)) + 8;
     int advances = 0;
@@ -262,9 +267,18 @@ float PolyphaseFirResampler<T, P, I>::readInterpolated() noexcept
         --size_;
         ++advances;
     }
-    if (fraction_ >= 1.0 || size_ < kTaps)
-        return 0.0f;
+    return fraction_ < 1.0 && size_ >= kTaps;
+}
 
+template <int T, int P, bool I>
+float PolyphaseFirResampler<T, P, I>::readInterpolated() noexcept
+{
+#if defined(__APPLE__) && defined(__clang__) && defined(__arm64__)
+    // Keep the host SRC rounding consistent with the current audio references.
+#pragma clang fp contract(off)
+#endif
+    if (!advanceReadWindow())
+        return 0.0f;
     const double phasePosition = fraction_ * static_cast<double>(kPhases);
     float accumulator = 0.0f;
 

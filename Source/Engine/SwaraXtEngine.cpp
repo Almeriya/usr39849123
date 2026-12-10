@@ -3,7 +3,6 @@
 
 #include "Engine/SwaraXtEngine.h"
 #include "Engine/Filter/ShruthiSvfSection2Control.h"
-#include "Engine/GrooveClock.h"
 #include "BuiltinTunings.h"
 
 #include <JuceHeader.h>
@@ -106,7 +105,8 @@ constexpr double kMaxDcDrainSeconds = 25.0;
 
 }
 
-SwaraXtEngine::SwaraXtEngine()
+SwaraXtEngine::SwaraXtEngine(avrlib_hd::SynthesisRenderer renderer)
+    : audioRing_(renderer), requestedRenderer_(renderer)
 {
     for (auto& slot : tuningSlots_)
         slot = std::make_unique<tuning::PublishedTuning>();
@@ -133,9 +133,15 @@ void SwaraXtEngine::prepare(double hostSampleRate, int maxBlockSize)
     panicDeclickRemaining_ = 0;
     lastHostSample_ = 0.0f;
     maxDcDrainSamples_ = static_cast<uint64_t>(std::ceil(boundedRate * kMaxDcDrainSeconds));
-    // Guard covers native SRC latency plus a short Classic AC-coupling settle.
+    // History retirement is independent of reported converter group delay.
+    constexpr int legacyGuard = FilterRateConverter::kLatency + SWARAXT_SRC_FIR_TAPS / 2;
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+    const int historyGuard = boundedRate >= kInternalSampleRate ? HostRateConverter::kDcProtectionHistory : legacyGuard;
+#else
+    const int historyGuard = legacyGuard;
+#endif
     hostDcProtectionGuardSamples_ = static_cast<int>(std::ceil(
-        (static_cast<double>(kOutputLatencyNativeSamples + kAudioBlockSize + 256)
+        (static_cast<double>(historyGuard + kAudioBlockSize + 256)
          * boundedRate / kInternalSampleRate))) + static_cast<int>(std::ceil(boundedRate * 0.25));
     hostDcProtectionRemaining_ = hostDcProtectionGuardSamples_;
     hostDcBlockerEngaged_ = true;
@@ -160,6 +166,13 @@ void SwaraXtEngine::reset()
     terminalFxBias_.reset();
     clearSequencePlayback();
     random_.Seed(0x21);
+    readSynthesisRenderer();
+    if (audioRing_.renderer() != requestedRenderer_)
+    {
+        audioRing_.Init();
+        audioRing_.setRendererWhenEmpty(requestedRenderer_);
+    }
+    synthesisFadeLevel_ = kAudioBlockSize;
     part_.Init(audioRing_, random_, midiDispatcher_, storage_);
     installSequencerMidiTap();
     // Collapse pending Offs and release held notes so external gear cannot stick
@@ -196,7 +209,8 @@ void SwaraXtEngine::reset()
     resetVcaReconstruction();
     snapPostMixerGain(1.0f);
     resetBoardState();
-    dormant_ = true;
+    dormant_ = !continuousFirmware();
+    silentSrcHistory_ = false;
     drainingToDormant_ = false;
     dcDrainingToDormant_ = false;
     dcDrainSamples_ = 0;
@@ -230,7 +244,8 @@ void SwaraXtEngine::resetResampler() noexcept
     lastHostSample_ = 0.0f;
     resetVcaReconstruction();
     snapPostMixerGain(postMixerGainTarget_);
-    dormant_ = part_.voice().amplitude_envelope_dead() && part_.voice().vca() == 0;
+    dormant_ = !continuousFirmware() && part_.voice().amplitude_envelope_dead() && part_.voice().vca() == 0;
+    silentSrcHistory_ = false;
     drainingToDormant_ = false;
     dcDrainingToDormant_ = false;
     dcDrainSamples_ = 0;
@@ -269,6 +284,7 @@ void SwaraXtEngine::applyParameters(const SequenceSnapshot& sequence, uint32_t r
     if (parameterCache_ == nullptr || ! parameterCache_->bound)
         return;
 
+    readSynthesisRenderer();
     patchBridge_.applyCacheToEngine(*parameterCache_);
     if (sequenceState_ != nullptr)
     {
@@ -458,12 +474,14 @@ void SwaraXtEngine::resetHostState() noexcept
     hostTransportWasPlaying_ = false;
     hostClockNeedsAlignment_ = true;
     nextHostClockTick_ = 0;
+    nextHostClockPpq_ = 0.0;
     blockStartPpq_ = 0.0;
     expectedNextPpq_ = 0.0;
     fallbackPpq_ = 0.0;
     blockPpqPerSample_ = 0.0;
 #if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
     hostClockEventCount_ = 0;
+    clockTraceNativeBlock_ = 0;
 #endif
     hostTimingKey_ = 0xffffffffu;
 }
@@ -485,52 +503,12 @@ void SwaraXtEngine::updateHostLfoRates(double bpm) noexcept
 
 double SwaraXtEngine::hostTickPpq(uint64_t tick) const noexcept
 {
-    // Past the host PPQ contract the mapping stays finite and strictly after
-    // every in-range position, so the inverse search cannot walk tick by tick.
-    if (tick > (uint64_t{1} << 42))
-        return std::numeric_limits<double>::max();
-
-    const auto& settings = part_.sequencer_settings();
-    const int stepTicks = static_cast<int>(juce::jmax<uint64_t>(1, part_.clock_ticks_per_step()));
-    const int length = hostPatternLength(settings);
-    const int groove = hostGrooveTemplate(settings);
-    const int amount = juce::jlimit(0, 127, sequencerSwing_);
-    const auto units = groove::unitsBeforeTick(tick, length, stepTicks, groove, amount);
-    return static_cast<double>(units) / 3072.0;
+    return hostTimeline_.tickPpq(tick);
 }
 
 uint64_t SwaraXtEngine::hostClockTickAtPpq(double ppq) const noexcept
 {
-    if (!(ppq > 0.0))
-        return 0;
-
-    // Every groove scale is in [96, 159] / 128. The widened constants keep the
-    // bracket valid if a division rounds, and the search is at most 64 probes.
-    constexpr double kMinScale = 0.74;
-    constexpr double kMaxScale = 1.25;
-    const double straightTicks = ppq * 24.0;
-    uint64_t low = 0;
-    const double lowEstimate = straightTicks / kMaxScale;
-    if (lowEstimate > 4.0 && std::isfinite(lowEstimate))
-        low = static_cast<uint64_t>(lowEstimate) - 4;
-
-    double highEstimate = straightTicks / kMinScale + 4.0;
-    constexpr double kMaxTick = static_cast<double>(uint64_t{1} << 42);
-    if (! std::isfinite(highEstimate) || highEstimate > kMaxTick)
-        highEstimate = kMaxTick;
-    uint64_t high = static_cast<uint64_t>(std::ceil(highEstimate));
-    if (high < low)
-        high = low;
-
-    for (int iteration = 0; iteration < 64 && low < high; ++iteration)
-    {
-        const uint64_t mid = low + (high - low) / 2;
-        if (hostTickPpq(mid) < ppq)
-            low = mid + 1;
-        else
-            high = mid;
-    }
-    return low;
+    return hostTimeline_.tickAtOrAfter(ppq);
 }
 
 uint32_t SwaraXtEngine::currentHostTimingKey() const noexcept
@@ -584,6 +562,10 @@ void SwaraXtEngine::prepareHostClock(const HostTransportSnapshot& transport, int
     {
         // A groove, amount, length, or division edit remaps absolute tick
         // times. Realign to the current PPQ instead of emitting the backlog.
+        const auto& settings = part_.sequencer_settings();
+        hostTimeline_.configure(hostPatternLength(settings),
+            juce::jmax(1, static_cast<int>(part_.clock_ticks_per_step())),
+            hostGrooveTemplate(settings), juce::jlimit(0, 127, sequencerSwing_));
         hostTimingKey_ = timingKey;
         hostClockNeedsAlignment_ = true;
     }
@@ -595,7 +577,11 @@ void SwaraXtEngine::prepareHostClock(const HostTransportSnapshot& transport, int
         // step's release. The opening start has no held sequencer notes.
         if (discontinuity || (timingChanged && hostTransportWasPlaying_))
             forceFlushSequencerMidiRelease(hostBlockOrigin_);
-        nextHostClockTick_ = hostClockTickAtPpq(blockStartPpq_ - tolerance);
+        const auto alignedTick = hostClockTickAtPpq(blockStartPpq_ - tolerance);
+        // Keep the dispatched boundary when a live edit remaps the timeline.
+        nextHostClockTick_ = timingChanged && hostTransportWasPlaying_ && !discontinuity
+            ? std::max(nextHostClockTick_, alignedTick) : alignedTick;
+        nextHostClockPpq_ = hostTickPpq(nextHostClockTick_);
         part_.AlignExternalClock(nextHostClockTick_);
         hostClockNeedsAlignment_ = false;
     }
@@ -713,7 +699,7 @@ void SwaraXtEngine::applyPendingFilterQuality(bool bankChangeRequested) noexcept
 
 void SwaraXtEngine::applyExperimentalSvfSelection() noexcept
 {
-    applyExperimentalSvfSelection(experimentalSvfControl_.selection());
+    applyExperimentalSvfSelection(renderFilterSelection());
 }
 
 void SwaraXtEngine::applyExperimentalSvfSelection(const ExperimentalSvfSelection& next) noexcept
@@ -1016,7 +1002,7 @@ void SwaraXtEngine::collectMidiEvents(juce::MidiBufferIterator& cursor,
 
 }
 
-float SwaraXtEngine::processSelectedFilterSample(float mixer, float vcaTarget) noexcept
+float SwaraXtEngine::processSelectedFilterSample(float mixer, float vcaTarget, bool zeroSignalHistory) noexcept
 {
     if (manualSwitchPhase_ == ManualSwitchPhase::mutedPreparation
         && manualSwitchRemaining_ == 0)
@@ -1027,8 +1013,8 @@ float SwaraXtEngine::processSelectedFilterSample(float mixer, float vcaTarget) n
         return 0;
     }
     const float raw = experimentalSvfEnabled_
-        ? dualOutputDelay_.process(experimentalSvf_.process(mixer, vcaTarget))
-        : filter_.processInstrumentSample(mixer, vcaTarget);
+        ? dualOutputDelay_.process(experimentalSvf_.process(mixer, vcaTarget, zeroSignalHistory))
+        : filter_.processInstrumentSample(mixer, vcaTarget, zeroSignalHistory);
     const auto phase = manualSwitchPhase_;
     if (phase == ManualSwitchPhase::stable)
     {
@@ -1126,8 +1112,37 @@ void SwaraXtEngine::fillInternalQueue(bool checkDormant)
     }
 }
 
+void SwaraXtEngine::readSynthesisRenderer() noexcept
+{
+    if (parameterCache_ != nullptr && parameterCache_->bound)
+        requestedRenderer_ = parameterCache_->synthesisHd->load(std::memory_order_relaxed) >= 0.5f
+            ? avrlib_hd::SynthesisRenderer::hd : avrlib_hd::SynthesisRenderer::original;
+}
+
+void SwaraXtEngine::adoptSynthesisRendererAtBoundary(bool silent) noexcept
+{
+    if (audioRing_.renderer() != requestedRenderer_
+        && (silent || synthesisFadeLevel_ == 0)
+        && audioRing_.setRendererWhenEmpty(requestedRenderer_))
+        part_.mutable_voice()->SwitchSynthesisRenderer(requestedRenderer_);
+    if (silent)
+        synthesisFadeLevel_ = kAudioBlockSize;
+}
+
+float SwaraXtEngine::nextSynthesisInputGain() noexcept
+{
+    if (audioRing_.renderer() != requestedRenderer_)
+        synthesisFadeLevel_ = std::max(0, synthesisFadeLevel_ - 1);
+    else if (synthesisFadeLevel_ < kAudioBlockSize)
+        ++synthesisFadeLevel_;
+    return static_cast<float>(synthesisFadeLevel_) / static_cast<float>(kAudioBlockSize);
+}
+
 void SwaraXtEngine::renderInternalBlock()
 {
+#if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
+    ++clockTraceNativeBlock_;
+#endif
     terminalFxBias_.reset();
 #if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
     using ProfileClock = std::chrono::steady_clock;
@@ -1145,13 +1160,15 @@ void SwaraXtEngine::renderInternalBlock()
 #if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
     const auto voiceStart = ProfileClock::now();
 #endif
+    adoptSynthesisRendererAtBoundary();
+    part_.mutable_voice()->setSilentOscillatorAdvancement(optimizeSilentState());
     part_.ProcessBlock();
 #if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
     cpuProfile_.nativeVoiceNanoseconds += static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(ProfileClock::now() - voiceStart).count());
 #endif
     updateBoardAtBlockBoundary();
-    const auto filterSelection = experimentalSvfControl_.selection();
+    const auto filterSelection = renderFilterSelection();
     updateManualFilterSelection(filterSelection);
     updateFilterFromShruthi();
 
@@ -1162,6 +1179,7 @@ void SwaraXtEngine::renderInternalBlock()
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
     DebugBlockCapture capture;
     capture.samples = read;
+    capture.hdRenderer = audioRing_.renderer() == avrlib_hd::SynthesisRenderer::hd;
     capture.nativeBlockIndex = debugInternalBlockCount_;
     const auto* rawOsc1 = part_.voice().debug_osc1_buffer();
     const auto* rawOsc2 = part_.voice().debug_osc2_buffer();
@@ -1174,15 +1192,23 @@ void SwaraXtEngine::renderInternalBlock()
     capture.cutoff = part_.voice().cutoff();
     capture.resonance = part_.voice().resonance();
     capture.vca = part_.voice().vca();
-    for (int i = 0; i < kAudioBlockSize; ++i)
+    if (audioRing_.renderer() == avrlib_hd::SynthesisRenderer::hd)
     {
-        capture.rawOsc1[i] = (static_cast<float>(rawOsc1[i]) - 128.0f) / 128.0f;
-        capture.rawOsc2[i] = (static_cast<float>(rawOsc2[i]) - 128.0f) / 128.0f;
+        std::copy_n(part_.voice().debug_research_osc1(), kAudioBlockSize, capture.rawOsc1);
+        std::copy_n(part_.voice().debug_research_osc2(), kAudioBlockSize, capture.rawOsc2);
+    }
+    else
+    {
+        for (int i = 0; i < kAudioBlockSize; ++i)
+        {
+            capture.rawOsc1[i] = (static_cast<float>(rawOsc1[i]) - 128.0f) / 128.0f;
+            capture.rawOsc2[i] = (static_cast<float>(rawOsc2[i]) - 128.0f) / 128.0f;
+        }
     }
 #endif
 
-    // Preserve the held native byte target. The selected analog path performs
-    // CV reconstruction and VCA multiplication before FIR decimation.
+    // Preserve the held native VCA byte target. The selected analog path
+    // reconstructs the CV and applies it before FIR decimation.
     const float vcaTarget = static_cast<float>(vca) / 255.0f;
 #if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
     const auto filterStart = ProfileClock::now();
@@ -1193,15 +1219,22 @@ void SwaraXtEngine::renderInternalBlock()
     bool dacAtFixedOutput = false;
     float lastDacOutput = 0.0f;
     float lastNativeOutput = 0.0f;
+    bool zeroFilterHistory = optimizeSilentState() && vcaTarget == 0.0f
+        && (experimentalSvfEnabled_ ? experimentalSvf_.signalAtZero() : filter_.signalAtZero());
     if (effectsBypassed)
     {
         postDacFilter_.reset();
         for (int i = 0; i < read; ++i)
         {
             float mixer = temp[i] * nextPostMixerGain();
+            mixer *= nextSynthesisInputGain();
             if (! std::isfinite(mixer))
                 mixer = 0.0f;
-            float filtered = processSelectedFilterSample(mixer, vcaTarget);
+#if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
+            capture.analogInput[i] = mixer;
+#endif
+            zeroFilterHistory = zeroFilterHistory && mixer == 0.0f;
+            float filtered = processSelectedFilterSample(mixer, vcaTarget, zeroFilterHistory);
             if (! std::isfinite(filtered))
                 filtered = 0.0f;
             const float vcaGain = selectedFilterVca();
@@ -1220,7 +1253,7 @@ void SwaraXtEngine::renderInternalBlock()
             capture.vcaTarget[i] = vcaTarget;
             capture.vcaGain[i] = vcaGain;
 #if defined(SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS)
-            capture.dualUndelayed[i] = dualOutputDelay_.samples[(dualOutputDelay_.cursor + 255u) % 256u];
+            capture.dualUndelayed[i] = dualOutputDelay_.samples[(dualOutputDelay_.cursor + DualOutputDelay::kSamples - 1u) % DualOutputDelay::kSamples];
 #endif
 #endif
             internalQueue_.push(std::isfinite(out) ? out : 0.0f);
@@ -1233,9 +1266,14 @@ void SwaraXtEngine::renderInternalBlock()
         {
             const auto index = static_cast<std::size_t>(i);
             float mixer = temp[i] * nextPostMixerGain();
+            mixer *= nextSynthesisInputGain();
             if (! std::isfinite(mixer))
                 mixer = 0.0f;
-            const auto filtered = processSelectedFilterSample(mixer, vcaTarget);
+#if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
+            capture.analogInput[i] = mixer;
+#endif
+            zeroFilterHistory = zeroFilterHistory && mixer == 0.0f;
+            const auto filtered = processSelectedFilterSample(mixer, vcaTarget, zeroFilterHistory);
             const float vcaGain = selectedFilterVca();
             vcaCvState_ = vcaGain;
             processed[index] = std::isfinite(filtered) ? filtered : 0.0f;
@@ -1248,7 +1286,7 @@ void SwaraXtEngine::renderInternalBlock()
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
             capture.vcaGain[i] = vcaGain;
 #if defined(SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS)
-            capture.dualUndelayed[i] = dualOutputDelay_.samples[(dualOutputDelay_.cursor + 255u) % 256u];
+            capture.dualUndelayed[i] = dualOutputDelay_.samples[(dualOutputDelay_.cursor + DualOutputDelay::kSamples - 1u) % DualOutputDelay::kSamples];
 #endif
 #endif
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
@@ -1294,8 +1332,12 @@ void SwaraXtEngine::renderInternalBlock()
         std::chrono::duration_cast<std::chrono::nanoseconds>(ProfileClock::now() - filterStart).count());
     cpuProfile_.filterSamplesProcessed += static_cast<uint64_t>(read);
 #endif
-    const bool canSleep = read > 0 && vcaTarget == 0.0f && vcaCvState_ < (1.0f / 512.0f)
+    // The existing terminal-bias protection still applies while continuously
+    // rendering native samples. Only whole-engine sleep inserts drain zeros.
+    const bool inTerminalState = (!continuousFirmware() || !selectedOutputSilent) && read > 0
+        && vcaTarget == 0.0f && vcaCvState_ < (1.0f / 512.0f)
         && !selectedFilterTailActive() && part_.voice().amplitude_envelope_dead() && !boardRequiresAudio();
+    const bool canSleep = !continuousFirmware() && inTerminalState;
     if (canSleep && selectedOutputSilent)
     {
         vcaCvState_ = 0.0f;
@@ -1304,14 +1346,18 @@ void SwaraXtEngine::renderInternalBlock()
         // takes for the reconstruction window to move completely past the last
         // real sample, so the tail is never truncated. The heavy voice and
         // filter stay idle while this drains.
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+        internalQueue_.beginDrain();
+#else
         const int tailZeros = internalQueue_.minimumReadableSize();
         for (int i = 0; i < tailZeros; ++i)
             internalQueue_.push(0.0f);
+#endif
         drainingToDormant_ = true;
         dcDrainingToDormant_ = false;
         dcDrainSamples_ = 0;
     }
-    else if (canSleep && dacAtFixedOutput && std::isfinite(lastDacOutput)
+    else if (inTerminalState && !selectedOutputSilent && dacAtFixedOutput && std::isfinite(lastDacOutput)
         && vcaCvState_ == 0.0f && firmwareVcaStaysClosed()
         && !part_.has_held_notes() && masterSamplesRemaining_ == 0 && postMixerSamplesRemaining_ == 0
         && qualityFadePhase_ == QualityFadePhase::stable && qualityGain_ == 1.0f
@@ -1327,6 +1373,11 @@ void SwaraXtEngine::renderInternalBlock()
         }))
             terminalFxBias_ = lastDacOutput;
     }
+
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+    if (optimizeSilentState())
+        silentSrcHistory_ = internalQueue_.hasSilentFirHistory();
+#endif
 
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS
     if (debugTapSink_ != nullptr)
@@ -1353,8 +1404,21 @@ bool SwaraXtEngine::patchRequiresAudioSource() const noexcept
     return false;
 }
 
+#if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
+void SwaraXtEngine::setFirmwareLifecycleForTests(FirmwareLifecycle lifecycle) noexcept
+{
+    firmwareLifecycle_ = lifecycle;
+    if (continuousFirmware())
+        setDormancyEnabledForTests(false);
+}
+#endif
+
 void SwaraXtEngine::updateDormantWakeState()
 {
+    // Continuous variants keep the real SRC producer and consumer running.
+    // No synthetic drain samples and no wake-time resampler or voice reset.
+    if (continuousFirmware())
+        return;
 #if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
     if (! dormancyEnabledForTests_)
     {
@@ -1373,7 +1437,7 @@ void SwaraXtEngine::updateDormantWakeState()
     if (! voiceRequiresAudio()
         && !(experimentalSvfEnabled_ && drainingToDormant_ && selectedFilterTailActive())
         && (! drainingToDormant_
-            || experimentalSvfControl_.selection().enabled == experimentalSvfEnabled_
+            || renderFilterSelection().enabled == experimentalSvfEnabled_
             || internalQueue_.size() >= internalQueue_.queueTargetSize()))
         return;
 
@@ -1387,6 +1451,7 @@ void SwaraXtEngine::updateDormantWakeState()
 
     dormant_ = false;
     audioRing_.Init();
+    adoptSynthesisRendererAtBoundary(true);
     internalQueue_.reset(previousBias);
     internalQueue_.setStep(kInternalSampleRate, hostSampleRate_);
     filter_.reset();
@@ -1428,9 +1493,10 @@ void SwaraXtEngine::advanceDormantControl()
     while (dormantNativeSamples_ >= static_cast<double>(kAudioBlockSize))
     {
         dormantNativeSamples_ -= static_cast<double>(kAudioBlockSize);
+        adoptSynthesisRendererAtBoundary(true);
         part_.ProcessControlBlock();
         // The physical board reconstructs CV even when its VCA is closed.
-        updateManualFilterSelection(experimentalSvfControl_.selection());
+        updateManualFilterSelection(renderFilterSelection());
         const auto previousBoard = activeBoard_;
         updateFilterFromShruthi();
         if (terminalFxBias_)
@@ -1561,21 +1627,26 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
             const double samplePpq = blockStartPpq_ + blockPpqPerSample_ * static_cast<double>(i);
             const double duePpq = samplePpq + blockPpqPerSample_ * 0.5;
             int dispatched = 0;
-            while (dispatched < 2 && hostTickPpq(nextHostClockTick_) <= duePpq)
+            while (dispatched < 2 && nextHostClockPpq_ <= duePpq)
             {
+#if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
+                traceClock(ClockTrace::clock);
+#endif
                 part_.Clock(false);
 #if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
                 ++hostClockEventCount_;
 #endif
                 ++nextHostClockTick_;
+                nextHostClockPpq_ = hostTickPpq(nextHostClockTick_);
                 ++dispatched;
             }
             // Valid tempos cannot place a third clock inside one sample.
             // If the mapping is nevertheless still behind, jump to the tick
             // that belongs at this position instead of catching up one by one.
-            if (hostTickPpq(nextHostClockTick_) <= duePpq)
+            if (nextHostClockPpq_ <= duePpq)
             {
                 nextHostClockTick_ = hostClockTickAtPpq(duePpq);
+                nextHostClockPpq_ = hostTickPpq(nextHostClockTick_);
                 part_.AlignExternalClock(nextHostClockTick_);
             }
             updateDormantWakeState();
@@ -1620,9 +1691,18 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
         bool srcSample = false;
         bool dcDrain = false;
 #endif
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+        if (internalQueue_.hasReadableSample())
+#else
         if (internalQueue_.size() >= internalQueue_.minimumReadableSize())
+#endif
         {
-            sample = internalQueue_.readInterpolated();
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+            if (optimizeSilentState() && silentSrcHistory_)
+                internalQueue_.consumeSilentSample();
+            else
+#endif
+                sample = internalQueue_.readInterpolated();
             if (terminalFxBias_)
             {
                 sample = *terminalFxBias_ * masterGainCurrent_;
@@ -1691,7 +1771,8 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
                 dcBlocker_.reset();
                 hostDcBlockerEngaged_ = true;
             }
-            sample = dcBlocker_.process(sample);
+            if (!optimizeSilentState() || sample != 0.0f || !dcBlocker_.atZero())
+                sample = dcBlocker_.process(sample);
 #if SWARAXT_ENABLE_DC_AUDIT_TAPS
             blockerApplied = true;
 #endif
@@ -1708,7 +1789,7 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
 
         // Preserve the pole's decay through the last accepted sample. At this
         // threshold the remaining constant-input response is below settlement.
-        if (terminalSample && std::abs(sample) <= kDcSettlementThreshold
+        if (!continuousFirmware() && terminalSample && std::abs(sample) <= kDcSettlementThreshold
             && panicDeclickRemaining_ == 0)
             enterDormant();
 
@@ -1773,6 +1854,19 @@ void SwaraXtEngine::process(const juce::MidiBuffer& midi,
 #endif
 }
 
+#if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
+void SwaraXtEngine::traceClock(ClockTrace::Kind kind, int note) const noexcept
+{
+    if (clockTraceSink_ == nullptr)
+        return;
+    const auto offset = juce::jmax(0, renderHostCursor_);
+    clockTraceSink_(clockTraceContext_, { kind, hostBlockOrigin_ + static_cast<uint64_t>(offset),
+        nextHostClockTick_, blockStartPpq_ + blockPpqPerSample_ * static_cast<double>(offset),
+        hostTickPpq(nextHostClockTick_), clockTraceNativeBlock_, internalQueue_.size(),
+        sequencerMidiLeadSamples(), part_.step(), part_.prescaler_for_tests(), note });
+}
+#endif
+
 void SwaraXtEngine::installSequencerMidiTap() noexcept
 {
     midiDispatcher_.setSequencerNoteTap({
@@ -1794,6 +1888,9 @@ void SwaraXtEngine::sequencerNoteOffTap(void* context, uint8_t note) noexcept
 
 void SwaraXtEngine::onSequencerNoteOn(uint8_t identity, uint8_t velocity, uint8_t external) noexcept
 {
+#if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
+    traceClock(ClockTrace::noteOn, external);
+#endif
     if (! sequencerMidiAllowed_ || midiOutput_ == nullptr
         || identity >= 128 || external >= 128)
         return;
@@ -1822,6 +1919,9 @@ void SwaraXtEngine::onSequencerNoteOn(uint8_t identity, uint8_t velocity, uint8_
 
 void SwaraXtEngine::onSequencerNoteOff(uint8_t identity) noexcept
 {
+#if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
+    traceClock(ClockTrace::noteOff, identity);
+#endif
     if (identity >= 128)
         return;
     const uint8_t external = identityExternal_[identity];
@@ -1845,7 +1945,11 @@ void SwaraXtEngine::onSequencerNoteOff(uint8_t identity) noexcept
 
 int SwaraXtEngine::sequencerMidiLeadSamples() const noexcept
 {
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+    const int ahead = internalQueue_.nativeAhead();
+#else
     const int ahead = juce::jmax(0, internalQueue_.size() - internalQueue_.minimumReadableSize());
+#endif
     const double native = static_cast<double>(ahead + kAudioBlockSize);
     return static_cast<int>(std::llround(native * hostSampleRate_ / kInternalSampleRate));
 }
@@ -1901,6 +2005,9 @@ bool SwaraXtEngine::enqueueScheduledMidi(uint64_t sample, bool noteOn, uint8_t n
 
 bool SwaraXtEngine::scheduleSequencerMidi(bool noteOn, uint8_t note, uint8_t velocity, uint8_t channel) noexcept
 {
+#if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
+    traceClock(noteOn ? ClockTrace::midiOn : ClockTrace::midiOff, note);
+#endif
     const uint64_t sample = hostBlockOrigin_
         + static_cast<uint64_t>(juce::jmax(0, renderHostCursor_))
         + static_cast<uint64_t>(sequencerMidiLeadSamples());

@@ -1,0 +1,254 @@
+{
+  "base_commit": "c01f60cc6df322aafc4f3ecd2d7c2d73f84511ba",
+  "base_tree": "1362ef2ea49c6f6c13877e0f5435ac5ce937c322",
+  "reviewed_changes": {
+    ".github/workflows/macos-qualification.yml": [
+      null,
+      "100644 blob e4adc16aaa91ccf1c250631b39ab019cf4d1f414"
+    ],
+    "CMakeLists.txt": [
+      "100644 blob 0022902c9341d45ace419554ccf47a1307bf50eb",
+      "100644 blob 7fa016529f32eafda1511560b92e26b46a6cd2ca"
+    ],
+    "LICENSES/MIT.txt": [
+      null,
+      "100644 blob 2fb2a37ad7fda521092c8b7b16911176c3f8a81b"
+    ],
+    "REUSE.toml": [
+      "100644 blob e75fcdf96abb618eebee0a92170e44062b768d56",
+      "100644 blob 03cdfe1f836f90f84b1c0930d60e1fd711259ad6"
+    ],
+    "Source/Engine/SampleRate/HostResampler.cpp": [
+      "100644 blob 15c57fb3f89cea719a74f5620bfafb6adbdfa54c",
+      "100644 blob 88a2ae273d334e75e58787fd64dbb501484baf1b"
+    ],
+    "Source/Engine/SampleRate/PolyphaseFirResampler.h": [
+      "100644 blob 53959037477fbb5b6a376b405e335ec26f92a78e",
+      "100644 blob a86062fdaec1201ec7faf34c6fb0d40e7d8b6e67"
+    ],
+    "Source/Plugin/SwaraXtParameterLayout.cpp": [
+      "100644 blob fb077d9e182d48689eed805743f8e0e01ca08f7c",
+      "100644 blob c69b876c12a28bafaac949b1c2b9da83485658c5"
+    ],
+    "Source/Tuning/RealFromChars.h": [
+      null,
+      "100644 blob e28429ae271e7320e97caed41e7d65eac4c5916b"
+    ],
+    "Source/Tuning/TuningTable.cpp": [
+      "100644 blob 307df4ddeedc8432abd9e0710fdf4a44c36cced6",
+      "100644 blob 8199b9c239d17d60cbdb1cef03a32b18ea5f4012"
+    ],
+    "Tests/Apple/CMakeLists.txt": [
+      null,
+      "100644 blob 64667c5e9e0f27c5743de311bd3236b590d14a89"
+    ],
+    "Tests/Apple/ChannelTypeContract.cpp": [
+      null,
+      "100644 blob e33d0dce541a0f202186f14e558851d92d7aa9e7"
+    ],
+    "Tests/Apple/PluginHost.cpp": [
+      null,
+      "100644 blob d836ab8f663efe7514972a8f9699f0a36d6f0071"
+    ],
+    "Tests/Apple/Validator.cmake": [
+      null,
+      "100644 blob 5fa6b7e019e5fbe4886448d5d756f4a919c6d879"
+    ],
+    "Tests/AudioRegression/ClassicDcDifferentialTestsMain.cpp": [
+      "100644 blob 4e5e0c855fb9d424d2fe2c019862c483825b81f0",
+      "100644 blob 060d0d272407e8f69de9a86aec189ab664df4ddb"
+    ],
+    "Tests/CMakeLists.txt": [
+      "100644 blob 12087ca932092928fe2c41a4a7f8e410ba1752e4",
+      "100644 blob 07d7aa708d26b715fbe11dafaae94f5a038f59ba"
+    ],
+    "Tests/GuiSync/DualSvfGuiTestsMain.cpp": [
+      "100644 blob 7d63a3dc7a52d85968deee80a2b6cf08114a9aa5",
+      "100644 blob 3f56926443e6c1e5215a44b33b5a19de3a2b6b99"
+    ],
+    "Tests/Qualification.cmake": [
+      "100644 blob 4f8dc9ec03511c5262dfe20ffa2d0fab18c3c65c",
+      "100644 blob 0dba0159952aebe0554b0540368bb9ed5166ac67"
+    ],
+    "Tests/Sequencer/SequencerMidiTestsMain.cpp": [
+      "100644 blob 61d3fe9d4b7970ab172b20fd3676b8307627a3d6",
+      "100644 blob 5160fc53f5f6047796da4a44c8e22930b856cb8e"
+    ],
+    "Tests/avrlib_hd/UpperRegisterOscillatorTestsMain.cpp": [
+      "100644 blob 624ee49d7932659e8b22ca215e9ac911bdbf420a",
+      "100644 blob fc702fb3cb38b6ccd04d0adff822326606d9191b"
+    ],
+    "cmake/Dependencies.cmake": [
+      "100644 blob e48c722f5a7acf9fe9f1251b4c0be6277dd561f5",
+      "100644 blob b197c3ca85971b2261981b51fe05373bbe4ec059"
+    ],
+    "cmake/Juce901RestoreCompletion.cmake": [
+      "100644 blob f1b763c936312d379458ad3b001f2c7523e4065a",
+      "100644 blob b7c96fe75fdeb03665a14c049f1c004bb578ab46"
+    ],
+    "cmake/StandaloneMidiCapacity.cmake": [
+      "100644 blob b562994f7c1cbf787bc814f2b885c6e82715b698",
+      "100644 blob cc6dec81ad18fea6e2ff6fd3eb7801da91897870"
+    ],
+    "docs/macos/MAC-140.md": [
+      null,
+      "100644 blob d3d1b0d05ba515aacffb73b071655ce94c0c2270"
+    ],
+    "packaging/macos/README.md": [
+      null,
+      "100644 blob 79d68027213e3cf5a2a3643f8f6fd534ae17f1d6"
+    ],
+    "packaging/macos/README.txt": [
+      null,
+      "100644 blob 7231e68aacbff71fd19a05b1c0c9c4574ad08b65"
+    ],
+    "scripts/macos/ParserEquivalence.cpp": [
+      null,
+      "100644 blob f0ecab04c82d7251aec3674547f2acdbbc220a90"
+    ],
+    "scripts/macos/TuningParserCorpus.cpp": [
+      null,
+      "100644 blob 55e01778749dd05c35c1316eb538876d8ac1b3f3"
+    ],
+    "scripts/macos/artifact_policy.py": [
+      null,
+      "100644 blob ec672579c2b7812ce3dba67b8cec1da5256ddfe1"
+    ],
+    "scripts/macos/audit_from_chars.py": [
+      null,
+      "100644 blob fcae235f2d2a66ecca96d00c8a72eb2f922d320f"
+    ],
+    "scripts/macos/ci.py": [
+      null,
+      "100644 blob 6cb1945355aff0485ca699ad4e6bf40088682b06"
+    ],
+    "scripts/macos/cutoff/CutoffParameterTests.cpp": [
+      null,
+      "100644 blob 9b6f3c21e234131f5373794b050b5509031ca5c0"
+    ],
+    "scripts/macos/dependency_overlay.py": [
+      null,
+      "100644 blob d38bef11ae17bdadb49a447bd779371bc9512de4"
+    ],
+    "scripts/macos/gate.py": [
+      null,
+      "100644 blob f874a900778b84d355f617e933be7f5ecf0876ba"
+    ],
+    "scripts/macos/infrastructure.py": [
+      null,
+      "100644 blob 955786a82213b2a460104f8ccdcd2428d021cd99"
+    ],
+    "scripts/macos/login_context.py": [
+      null,
+      "100644 blob 19cff02a5d5190136c56ceed764a2da690527524"
+    ],
+    "scripts/macos/native_reference.py": [
+      null,
+      "100644 blob ff630bf9f828be5325fbeb7394a2bafe17cdb74c"
+    ],
+    "scripts/macos/package_release_candidate.py": [
+      null,
+      "100644 blob b5e04bb5d0f86c89aa83ce851b189882d5f00a62"
+    ],
+    "scripts/macos/pluginval_evidence.py": [
+      null,
+      "100644 blob 53031b4124044c9e753294bf39f944d87a6ab2cc"
+    ],
+    "scripts/macos/policy.py": [
+      null,
+      "100644 blob 81ababd9dc5268b7eb521c9450fe96c7005a85d4"
+    ],
+    "scripts/macos/processes.py": [
+      null,
+      "100644 blob 72e05af49cafdbdb127363c528883a03f79639ea"
+    ],
+    "scripts/macos/requirements-frontend.txt": [
+      null,
+      "100644 blob 1ceeafe59902a350272e5de9aa513a52cbf19fd0"
+    ],
+    "scripts/macos/source_profile_140.py": [
+      null,
+      "100644 blob fcfea805c28d2f637d5a7ae3373338018a9d9fa3"
+    ],
+    "scripts/macos/test_ci.py": [
+      null,
+      "100644 blob a269b04a4fc2c1276c002d80434ad9d5b756a744"
+    ],
+    "scripts/macos/test_package_release_candidate.py": [
+      null,
+      "100644 blob c32c0a8f3e1ef53140063e877f8d2d622c6f7554"
+    ],
+    "scripts/macos/test_processes.py": [
+      null,
+      "100644 blob 33301a5d8bacd9741c1770353b4a6d6ea1d05780"
+    ],
+    "scripts/macos/test_source_profile_140.py": [
+      null,
+      "100644 blob dc6ed7429203a08ab3dba8d363dcdde7b2f236d5"
+    ],
+    "scripts/macos/tsan_shards.py": [
+      null,
+      "100644 blob 6d5e6c0feab5596e03b752e82e09395cfdc9109d"
+    ],
+    "third_party/fast_float/AUTHORS": [
+      null,
+      "100644 blob 60c9425823208d8fe9400445ffcd648cc03480fe"
+    ],
+    "third_party/fast_float/CONTRIBUTORS": [
+      null,
+      "100644 blob 4b705554c064299c99452484cf2ea332a0b9e28e"
+    ],
+    "third_party/fast_float/LICENSE-APACHE": [
+      null,
+      "100644 blob 26f4398f24999c3908a11653e3b5ba6f9d681123"
+    ],
+    "third_party/fast_float/LICENSE-BOOST": [
+      null,
+      "100644 blob 127a5bc39ba030c7cb99cc0aedc4f280ffe27310"
+    ],
+    "third_party/fast_float/LICENSE-MIT": [
+      null,
+      "100644 blob 2fb2a37ad7fda521092c8b7b16911176c3f8a81b"
+    ],
+    "third_party/fast_float/UPSTREAM.json": [
+      null,
+      "100644 blob a86e6008397f796f26524dde18a33955de61cede"
+    ],
+    "third_party/fast_float/include/fast_float/ascii_number.h": [
+      null,
+      "100644 blob 12c2fddcd3bced1364176daeb3b08b85c73f4595"
+    ],
+    "third_party/fast_float/include/fast_float/bigint.h": [
+      null,
+      "100644 blob 74901e3956f2ee87ebd3d1db43b4dc358a6818bc"
+    ],
+    "third_party/fast_float/include/fast_float/constexpr_feature_detect.h": [
+      null,
+      "100644 blob 6751afecd6bbea2819b8d5b4eb012642c41da670"
+    ],
+    "third_party/fast_float/include/fast_float/decimal_to_binary.h": [
+      null,
+      "100644 blob 948768265eb3d0e513d1d5e0d11ace75f2be44c9"
+    ],
+    "third_party/fast_float/include/fast_float/digit_comparison.h": [
+      null,
+      "100644 blob c2c83b0cf5fbb25543e7aad41f77a43a55fa1d38"
+    ],
+    "third_party/fast_float/include/fast_float/fast_float.h": [
+      null,
+      "100644 blob eb822f58ed43c0683eb43a8bc7c48cdc5b6b7beb"
+    ],
+    "third_party/fast_float/include/fast_float/fast_table.h": [
+      null,
+      "100644 blob 69f9b2c9245f63dc57884807391377e754b2bf99"
+    ],
+    "third_party/fast_float/include/fast_float/float_common.h": [
+      null,
+      "100644 blob 403eea1f2085c2e99c826e3bac9294cc373885a2"
+    ],
+    "third_party/fast_float/include/fast_float/parse_number.h": [
+      null,
+      "100644 blob ff9c53d09fae21664460e53aa9623a2002b196cc"
+    ]
+  }
+}

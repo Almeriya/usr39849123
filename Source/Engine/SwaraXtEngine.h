@@ -23,6 +23,7 @@ class AudioBuffer;
 #include "Engine/Filter/SwaraXtFilter.h"
 #include "Engine/DspBoard/BoardPostDacFilter.h"
 #include "Engine/DspBoard/BoardProcessor.h"
+#include "Engine/GrooveClock.h"
 #include "Engine/HostTransport.h"
 #include "Engine/ParameterCache.h"
 #include "Engine/PatchBridge.h"
@@ -32,6 +33,9 @@ class AudioBuffer;
 #include "Engine/SampleRate/HostResampler.h"
 #include "Engine/SampleRate/InternalSampleQueue.h"
 #include "Engine/SampleRate/PolyphaseFirResampler.h"
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+#include "Engine/SampleRate/HybridHostResampler.h"
+#endif
 
 #include "avrlib/random.h"
 #include "shruthi/audio_out.h"
@@ -41,14 +45,9 @@ class AudioBuffer;
 
 namespace swaraxt {
 
-// Selects the native -> host rate converter at compile time. Zero builds the
-// legacy 4-point Hermite fallback; any other value builds the
-// band-limited polyphase FIR with that many taps. This exists so the SRC
-// quality study can build both engines from one source tree, and it is
-// deliberately not exposed as a parameter, preset field or GUI control.
-//
-// The production causal SRC adds 128 native samples to the filter's 256;
-// nominal FIR latency is 384 / (20e6 / 510) = 9.792 ms.
+// The hybrid is the default from the native rate upward. The adaptive FIR
+// remains the below-native fallback and the legacy architecture reference.
+// The SRC study can override the FIR tap count or select its Hermite reference.
 #ifndef SWARAXT_SRC_FIR_TAPS
 #define SWARAXT_SRC_FIR_TAPS 256
 #endif
@@ -60,9 +59,18 @@ namespace swaraxt {
 #endif
 
 #if SWARAXT_SRC_FIR_TAPS > 0
-using HostRateConverter = PolyphaseFirResampler<SWARAXT_SRC_FIR_TAPS, SWARAXT_SRC_FIR_PHASES, true>;
-#define SWARAXT_SRC_CONVERTER_INIT { SWARAXT_SRC_FIR_STOPBAND_DB }
+using DefaultHostRateConverter = PolyphaseFirResampler<SWARAXT_SRC_FIR_TAPS, SWARAXT_SRC_FIR_PHASES, true>;
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+using HostRateConverter = HybridHostResampler<DefaultHostRateConverter>;
+#define SWARAXT_SRC_CONVERTER_INIT
 #else
+using HostRateConverter = DefaultHostRateConverter;
+#define SWARAXT_SRC_CONVERTER_INIT { SWARAXT_SRC_FIR_STOPBAND_DB }
+#endif
+#else
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+#error The hybrid requires the FIR fallback for host rates below native.
+#endif
 using HostRateConverter = InternalSampleQueue;
 #define SWARAXT_SRC_CONVERTER_INIT
 #endif
@@ -74,7 +82,18 @@ using HostRateConverter = InternalSampleQueue;
 class SwaraXtEngine {
  public:
     static constexpr double kInternalSampleRate = 20000000.0 / 510.0;
-    static constexpr int kOutputLatencyNativeSamples = FilterRateConverter::kLatency + SWARAXT_SRC_FIR_TAPS / 2;
+    static constexpr int kOutputLatencyNativeSamples = InstrumentRateConverter::kLatency + SWARAXT_SRC_FIR_TAPS / 2;
+    static int outputLatencyNativeSamples(double rate) noexcept
+    {
+#if defined(SWARAXT_RESEARCH_HOST_HYBRID)
+        if (rate >= kInternalSampleRate)
+            return InstrumentRateConverter::kLatency + HostRateConverter::kLatencyNative;
+#else
+        static_cast<void>(rate);
+#endif
+        return kOutputLatencyNativeSamples;
+    }
+
     static bool supportsHostSampleRate(double rate) noexcept {
         return std::isfinite(rate) && rate >= 8000.0 && rate <= 384000.0;
     }
@@ -94,6 +113,7 @@ class SwaraXtEngine {
         float rawOsc1[kAudioBlockSize] {};
         float rawOsc2[kAudioBlockSize] {};
         float postShruthiMixer[kAudioBlockSize] {};
+        float analogInput[kAudioBlockSize] {};
         float filterOutput[kAudioBlockSize] {}; // completed analog path, includes IR3109 VCA
         float postVca[kAudioBlockSize] {};
         float vcaTarget[kAudioBlockSize] {};
@@ -109,6 +129,7 @@ class SwaraXtEngine {
 #if defined(SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS)
         float dualUndelayed[kAudioBlockSize] {}; // complete Dual output/VCA before compensation
 #endif
+        bool hdRenderer = false;
         int samples = 0;
         uint32_t nativeBlockIndex = 0;
         uint8_t lfo1 = 0;
@@ -167,7 +188,8 @@ class SwaraXtEngine {
     const CpuProfile& cpuProfileForTests() const noexcept { return cpuProfile_; }
 #endif
 
-    SwaraXtEngine();
+    explicit SwaraXtEngine(
+        avrlib_hd::SynthesisRenderer renderer = avrlib_hd::SynthesisRenderer::original);
     SwaraXtEngine(const SwaraXtEngine&) = delete;
     SwaraXtEngine& operator=(const SwaraXtEngine&) = delete;
     SwaraXtEngine(SwaraXtEngine&&) = delete;
@@ -246,8 +268,15 @@ class SwaraXtEngine {
     const SwaraXtFilter& filter() const noexcept { return filter_; }
 
     // Experimental native-rate Shruthi Dual-SVF. Default off: Classic.
-    // Session-only; not a public parameter contract. Setters publish a packed
-    // atomic selection. Dual DSP is applied on the audio/prepare/reset thread.
+    // Requests publish a packed atomic selection. The audio thread owns DSP application.
+    void requestFilterSelection(ExperimentalSvfSelection next) noexcept
+    {
+        experimentalSvfControl_.request(next);
+    }
+    const ExperimentalSvfSelection& appliedFilterSelectionForTests() const noexcept
+    {
+        return appliedExperimentalSvfSelection_;
+    }
     void setExperimentalSvfEnabledForTests(bool enabled) noexcept
     {
         experimentalSvfControl_.patch([enabled](ExperimentalSvfSelection& s) { s.enabled = enabled; });
@@ -313,9 +342,32 @@ class SwaraXtEngine {
     uint8_t advanceRandomForTests() noexcept { return random_.GetByte(); }
 #if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
     uint64_t hostClockEventCountForTests() const noexcept { return hostClockEventCount_; }
+    struct ClockTrace {
+        enum Kind { clock, noteOn, noteOff, midiOn, midiOff };
+        Kind kind;
+        uint64_t sample;
+        uint64_t nextTick;
+        double ppq;
+        double tickPpq;
+        uint64_t nativeBlock;
+        int queueDepth;
+        int midiLead;
+        int step;
+        int prescaler;
+        int note;
+    };
+    using ClockTraceSink = void (*)(void*, const ClockTrace&) noexcept;
+    void setClockTrace(void* context, ClockTraceSink sink) noexcept
+    {
+        clockTraceContext_ = context;
+        clockTraceSink_ = sink;
+    }
 #endif
     double hostTickPpqForTests(uint64_t tick) const noexcept { return hostTickPpq(tick); }
 #if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
+    enum class FirmwareLifecycle { legacy, continuous, optimized };
+    void setFirmwareLifecycleForTests(FirmwareLifecycle lifecycle) noexcept;
+    bool usesOptimizedFirmwareForTests() const noexcept { return optimizeSilentState(); }
     bool dormantForTests() const noexcept { return dormant_; }
     bool drainingForTests() const noexcept { return drainingToDormant_; }
     bool dcDrainingForTests() const noexcept { return dcDrainingToDormant_; }
@@ -351,6 +403,13 @@ class SwaraXtEngine {
             admittedFilterQuality_ = filterQuality();
         return admittedFilterQuality_;
     }
+    ExperimentalSvfSelection renderFilterSelection() noexcept
+    {
+        if (adoptControls_)
+            admittedFilterSelection_ = experimentalSvfControl_.selection();
+        return admittedFilterSelection_;
+    }
+    ExperimentalSvfSelection admittedFilterSelection_ {};
     bool adoptControls_ = true;
     FilterQuality admittedFilterQuality_ = FilterQuality::normal;
 #if defined(SWARAXT_ENABLE_MANUAL_SWITCH_TESTS)
@@ -368,8 +427,17 @@ class SwaraXtEngine {
     };
 
     void renderInternalBlock();
+#if defined(SWARAXT_ENABLE_IDLE_CPU_TESTS) && SWARAXT_ENABLE_IDLE_CPU_TESTS
+    FirmwareLifecycle firmwareLifecycle_ = FirmwareLifecycle::optimized;
+    bool continuousFirmware() const noexcept { return firmwareLifecycle_ != FirmwareLifecycle::legacy; }
+    bool optimizeSilentState() const noexcept { return firmwareLifecycle_ == FirmwareLifecycle::optimized; }
+#else
+    static bool continuousFirmware() noexcept { return true; }
+    static bool optimizeSilentState() noexcept { return true; }
+#endif
+    bool silentSrcHistory_ = false;
     void fillInternalQueue(bool checkDormant);
-    float processSelectedFilterSample(float mixer, float vcaTarget) noexcept;
+    float processSelectedFilterSample(float mixer, float vcaTarget, bool zeroSignalHistory = false) noexcept;
     float selectedFilterVca() const noexcept;
     bool selectedFilterTailActive() const noexcept;
     bool firmwareVcaStaysClosed() const noexcept;
@@ -400,6 +468,9 @@ class SwaraXtEngine {
     void setPostMixerTarget(float linear) noexcept;
     void snapPostMixerGain(float linear) noexcept;
     float nextPostMixerGain() noexcept;
+    void readSynthesisRenderer() noexcept;
+    void adoptSynthesisRendererAtBoundary(bool silent = false) noexcept;
+    float nextSynthesisInputGain() noexcept;
     void updateHostLfoRates(double bpm) noexcept;
     void prepareHostClock(const HostTransportSnapshot& transport, int numSamples) noexcept;
     void resetHostState() noexcept;
@@ -423,6 +494,8 @@ class SwaraXtEngine {
     uint8_t heldOutputChannel(uint8_t external) const noexcept;
 
     shruthi::HostAudioRing audioRing_;
+    avrlib_hd::SynthesisRenderer requestedRenderer_;
+    int synthesisFadeLevel_ = kAudioBlockSize;
     avrlib::Random random_;
     struct ScheduledMidi {
         uint64_t sample = 0;
@@ -522,10 +595,9 @@ class SwaraXtEngine {
     SwaraXtFilter filter_;
     ShruthiSvfDual experimentalSvf_;
     // Audio-owned, after the complete Dual VCA and before shared effects/SRC.
-    // Read before overwriting: input sample zero emerges at sample 256.
+    // Read before overwriting: input sample zero emerges after the Classic reference delay.
     struct DualOutputDelay {
-        static constexpr uint32_t kSamples = 256;
-        static_assert(kSamples == FilterRateConverter::kLatency);
+        static constexpr uint32_t kSamples = InstrumentRateConverter::kLatency;
         std::array<float, kSamples> samples {};
         uint32_t cursor = 0;
         uint32_t pending = 0; // Zero-input ticks until the last nonzero is delivered.
@@ -623,12 +695,18 @@ class SwaraXtEngine {
     bool hostTransportWasPlaying_ = false;
     bool hostClockNeedsAlignment_ = true;
     uint64_t nextHostClockTick_ = 0;
+    double nextHostClockPpq_ = 0.0;
+    groove::HostTimeline hostTimeline_;
     double blockStartPpq_ = 0.0;
     double expectedNextPpq_ = 0.0;
     double fallbackPpq_ = 0.0;
     double blockPpqPerSample_ = 0.0;
 #if defined(SWARAXT_ENABLE_HOST_CLOCK_TESTS)
     uint64_t hostClockEventCount_ = 0;
+    uint64_t clockTraceNativeBlock_ = 0;
+    void* clockTraceContext_ = nullptr;
+    ClockTraceSink clockTraceSink_ = nullptr;
+    void traceClock(ClockTrace::Kind kind, int note = -1) const noexcept;
 #endif
 
 #if defined(SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS) && SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS

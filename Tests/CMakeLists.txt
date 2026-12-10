@@ -324,6 +324,7 @@ function(swaraxt_add_plugin_console_test target)
             JUCE_WEB_BROWSER=0
             JUCE_USE_CURL=0
             JUCE_VST3_CAN_REPLACE_VST2=0
+            SWARAXT_ENABLE_ISOLATED_TEST_PREFERENCES=1
     )
     target_link_libraries(${target}
         PRIVATE
@@ -342,11 +343,14 @@ function(swaraxt_add_plugin_console_test target)
     # Registering it with CTest would fail because the tool rejects a bare launch.
     if(swaraxt_register_ctest)
         add_test(NAME ${target} COMMAND ${target})
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows")
+        if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR APPLE)
             set_property(GLOBAL APPEND PROPERTY SWARAXT_CONSOLE_TEST_TARGETS ${target})
         endif()
     endif()
 endfunction()
+
+swaraxt_add_plugin_console_test(SwaraXTHdSynthesisTests Synthesis/HdSynthesisTestsMain.cpp)
+target_compile_definitions(SwaraXTHdSynthesisTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1 SWARAXT_ENABLE_IDLE_CPU_TESTS=1)
 
 # Full live-engine regression (real processor + MIDI + filter + SRC).
 swaraxt_add_plugin_console_test(SwaraXTLiveEngineTests LiveEngine/LiveEngineTestsMain.cpp)
@@ -360,7 +364,7 @@ target_compile_definitions(SwaraXTDcDormancyTests PRIVATE SWARAXT_ENABLE_IDLE_CP
 swaraxt_add_plugin_console_test(SwaraXTMultiInstanceTests LiveEngine/MultiInstanceTestsMain.cpp)
 
 function(swaraxt_add_audio_regression_target target mode)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SWARAXT_SHARE_TEST_PRODUCTION)
+    if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND SWARAXT_SHARE_TEST_PRODUCTION)
         set(SWARAXT_TEST_MODE_DEFINE SWARAXT_AUDIO_TEST_MODE)
         set(SWARAXT_TEST_MODE_VALUE ${mode})
         set(SWARAXT_TEST_MODE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/AudioRegression/AudioRegressionTestsMain.cpp")
@@ -382,7 +386,7 @@ swaraxt_add_audio_regression_target(SwaraXTInitializationTests 2)
 swaraxt_add_audio_regression_target(SwaraXTQueueIntegrityTests 3)
 
 function(swaraxt_add_shruthi_timing_target target mode)
-    if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND SWARAXT_SHARE_TEST_PRODUCTION)
+    if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE) AND SWARAXT_SHARE_TEST_PRODUCTION)
         set(SWARAXT_TEST_MODE_DEFINE SWARAXT_SHRUTHI_TIMING_TEST_MODE)
         set(SWARAXT_TEST_MODE_VALUE ${mode})
         set(SWARAXT_TEST_MODE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/ShruthiTiming/ShruthiTimingTestsMain.cpp")
@@ -440,14 +444,16 @@ target_compile_definitions(SwaraXTDualSvfSection2Tests PRIVATE JUCE_MODAL_LOOPS_
 swaraxt_enable_warnings_as_errors(SwaraXTDualSvfSection2Tests)
 
 # Separate native-only test: the original GUI-capable executable is retained.
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR APPLE)
     swaraxt_add_plugin_console_test(SwaraXTDualSvfHeadlessTests Filter/DualSvfHeadlessTestsMain.cpp)
     set_source_files_properties(Filter/DualSvfHeadlessTestsMain.cpp PROPERTIES COMPILE_DEFINITIONS SWARAXT_DUAL_SVF_HEADLESS=1)
     target_compile_definitions(SwaraXTDualSvfHeadlessTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
     swaraxt_enable_warnings_as_errors(SwaraXTDualSvfHeadlessTests)
     set_tests_properties(SwaraXTDualSvfHeadlessTests PROPERTIES LABELS "headless;audio-reference" TIMEOUT 300)
-    target_link_options(SwaraXTDualSvfHeadlessTests PRIVATE
-        "-Wl,--wrap=_ZN4juce9ComponentC1Ev" "-Wl,--wrap=_ZN4juce9ComponentC2Ev")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(SwaraXTDualSvfHeadlessTests PRIVATE
+            "-Wl,--wrap=_ZN4juce9ComponentC1Ev" "-Wl,--wrap=_ZN4juce9ComponentC2Ev")
+    endif()
 elseif(MSVC)
     swaraxt_add_plugin_console_test(SwaraXTDualSvfHeadlessTests Filter/DualSvfWindowsHeadlessTestsMain.cpp)
     set_source_files_properties(Filter/DualSvfWindowsHeadlessTestsMain.cpp PROPERTIES COMPILE_DEFINITIONS SWARAXT_DUAL_SVF_HEADLESS=1)
@@ -706,7 +712,7 @@ add_test(NAME SwaraXTUnitTests COMMAND SwaraXTTests)
 # Cutoff parameter-contract tests (production path via processInstrumentSample,
 # not the removed legacy processSample() cascade).
 add_executable(SwaraXTCutoffAuthorityTests Filter/CutoffAuthorityTests.cpp)
-target_include_directories(SwaraXTCutoffAuthorityTests PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+target_include_directories(SwaraXTCutoffAuthorityTests PRIVATE "${CMAKE_SOURCE_DIR}/Source" "${CMAKE_BINARY_DIR}/generated")
 swaraxt_enable_warnings(SwaraXTCutoffAuthorityTests)
 swaraxt_enable_warnings_as_errors(SwaraXTCutoffAuthorityTests)
 add_test(NAME SwaraXTCutoffAuthorityTests COMMAND SwaraXTCutoffAuthorityTests)
@@ -720,13 +726,13 @@ set_tests_properties(SwaraXTCutoffContractTests PROPERTIES TIMEOUT 60)
 
 add_executable(SwaraXTIR3109BoardTests Architecture/Ir3109BoardTests.cpp)
 target_compile_definitions(SwaraXTIR3109BoardTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1)
-target_include_directories(SwaraXTIR3109BoardTests PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+target_include_directories(SwaraXTIR3109BoardTests PRIVATE "${CMAKE_SOURCE_DIR}/Source" "${CMAKE_BINARY_DIR}/generated")
 swaraxt_enable_warnings(SwaraXTIR3109BoardTests)
 add_test(NAME SwaraXTIR3109BoardTests COMMAND SwaraXTIR3109BoardTests)
 
 foreach(solver_target IN ITEMS SwaraXTIR3109SolverTests SwaraXTIR3109SolverBench)
     add_executable(${solver_target} Filter/ProductionSolverTestsMain.cpp)
-    target_include_directories(${solver_target} PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+    target_include_directories(${solver_target} PRIVATE "${CMAKE_SOURCE_DIR}/Source" "${CMAKE_BINARY_DIR}/generated")
     target_compile_definitions(${solver_target} PRIVATE SWARAXT_ENABLE_IR3109_SOLVER_TESTS=1)
     swaraxt_enable_warnings(${solver_target})
     swaraxt_enable_warnings_as_errors(${solver_target})
@@ -777,6 +783,12 @@ target_compile_definitions(SwaraXTDualSvfDormancyTests PRIVATE
     SWARAXT_ENABLE_MANUAL_SWITCH_TESTS=1 SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS=1
     SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1 SWARAXT_ENABLE_IDLE_CPU_TESTS=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 swaraxt_enable_warnings_as_errors(SwaraXTDualSvfDormancyTests)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64"
+        AND CMAKE_CXX_FLAGS MATCHES "(^| )-fsanitize=thread( |$)")
+    # These render matrices run under TSan with their full assertion inventory.
+    set_tests_properties(SwaraXTSequencerMidi-post-render SwaraXTDualSvfDormancyTests
+        PROPERTIES TIMEOUT 600)
+endif()
 
 swaraxt_add_plugin_console_test(SwaraXTFxOffDcBlockerAudit DcAudit/FxOffDcBlockerAuditMain.cpp NO_TEST)
 target_compile_definitions(SwaraXTFxOffDcBlockerAudit PRIVATE
@@ -811,6 +823,11 @@ add_test(NAME SwaraXTHostSrcExactParityTests COMMAND SwaraXTHostSrcExactParityTe
 swaraxt_add_plugin_console_test(SwaraXTDspFxIntegratedExactParityTests
     Parity/DspFxIntegratedExactParityTestsMain.cpp)
 target_include_directories(SwaraXTDspFxIntegratedExactParityTests PRIVATE "${CMAKE_SOURCE_DIR}/Tests")
+if(MSVC)
+    # The processor locals and tuning initialization exceed the default
+    # 1 MiB executable stack in Debug and ASan builds.
+    target_link_options(SwaraXTDspFxIntegratedExactParityTests PRIVATE "/STACK:8388608")
+endif()
 
 swaraxt_add_plugin_console_test(SwaraXTConditioningTests Conditioning/ConditioningTestsMain.cpp)
 target_compile_definitions(SwaraXTConditioningTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1)
@@ -905,6 +922,11 @@ swaraxt_enable_warnings(SwaraXTParityDump)
 swaraxt_configure_shruthi_target(SwaraXTParityDump)
 swaraxt_enable_avrlib_hd_voice(SwaraXTParityDump)
 swaraxt_add_plugin_console_test(SwaraXTWorkflowTests Sequencer/WorkflowTestsMain.cpp)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "x86_64"
+        AND CMAKE_CXX_FLAGS MATCHES "(^|[ \t])-fsanitize=thread([ \t]|$)")
+    # The hosted Intel TSan replay took 246 seconds, mostly encoding the 80 GUI snapshots.
+    set_tests_properties(SwaraXTWorkflowTests PROPERTIES TIMEOUT 450)
+endif()
 swaraxt_add_plugin_console_test(SwaraXTPlaybackRegressionTests Sequencer/PlaybackRegressionTestsMain.cpp)
 
 add_executable(SwaraXTFirmwareParameterTests
@@ -915,7 +937,18 @@ swaraxt_enable_avrlib_hd_voice(SwaraXTFirmwareParameterTests)
 swaraxt_enable_warnings(SwaraXTFirmwareParameterTests)
 add_test(NAME SwaraXTFirmwareParameterTests COMMAND SwaraXTFirmwareParameterTests)
 
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows")
+add_executable(SwaraXTRateConversionContracts RateConversion/RateConversionContractTests.cpp)
+target_include_directories(SwaraXTRateConversionContracts PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+target_compile_features(SwaraXTRateConversionContracts PRIVATE cxx_std_17)
+swaraxt_enable_warnings(SwaraXTRateConversionContracts)
+swaraxt_enable_warnings_as_errors(SwaraXTRateConversionContracts)
+add_test(NAME SwaraXTRateConversionContracts COMMAND SwaraXTRateConversionContracts)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "Windows" OR APPLE)
     swaraxt_add_plugin_console_test(SwaraXTPublicationStressTests Diagnostics/PublicationStressTestsMain.cpp)
     include("${CMAKE_CURRENT_SOURCE_DIR}/Qualification.cmake")
+endif()
+
+if(APPLE)
+    add_subdirectory(Apple)
 endif()

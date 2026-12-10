@@ -1,0 +1,760 @@
+# SPDX-FileCopyrightText: 2026 MontroneDSP
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: macOS AU and VST3 qualification
+run-name: SWARA XT 1.4.2 macOS ${{ github.sha }}
+'on':
+  push:
+    branches:
+    - port/swaraxt-142-macos
+    - ci/mac142/**
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Qualification scope
+        required: true
+        type: choice
+        default: preflight
+        options:
+        - preflight
+        - build
+        - focused
+        - smoke
+        - full
+      source_sha:
+        description: Full SHA of the selected macOS candidate
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: swaraxt-142-macos-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  controls:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      PYTHONDONTWRITEBYTECODE: '1'
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify the canonical release and reviewed Mac source
+      run: python3 -B scripts/macos/source_profile_142.py "$REVIEWED_SHA"
+    - name: Verify source identity and parser controls
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ntest \"$(git rev-parse HEAD)\" = \"$REVIEWED_SHA\"\
+        \npython3 -B scripts/macos/test_ci.py\npython3 -B scripts/macos/artifact_policy.py --commit-delta\nc++ -std=c++17 -O2 -I Source\
+        \ scripts/macos/ParserEquivalence.cpp -o \"$RUNNER_TEMP/parser-standard\"\nc++ -std=c++17 -O2 -DSWARAXT_FORCE_PORTABLE_REAL_PARSER=1\
+        \ -I Source scripts/macos/ParserEquivalence.cpp -o \"$RUNNER_TEMP/parser-portable\"\n\"$RUNNER_TEMP/parser-standard\"\n\"$RUNNER_TEMP/parser-portable\"\
+        \n\nfor parser in standard portable; do\n  flags=()\n  if [ \"$parser\" = portable ]; then flags=(-DSWARAXT_FORCE_PORTABLE_REAL_PARSER=1);\
+        \ fi\n  c++ -std=c++17 -O2 \"${flags[@]}\" -I Source scripts/macos/TuningParserCorpus.cpp Source/Tuning/TuningTable.cpp -o \"\
+        $RUNNER_TEMP/corpus-$parser\"\n  \"$RUNNER_TEMP/corpus-$parser\" > \"$RUNNER_TEMP/corpus-$parser.txt\"\ndone\ncmp \"$RUNNER_TEMP/corpus-standard.txt\"\
+        \ \"$RUNNER_TEMP/corpus-portable.txt\"\n"
+  preflight-arm64:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      TARGET_ARCH: arm64
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        submodules: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify immutable revision and pinned build frontend
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac\npython3 -m pip install --only-binary\
+        \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Source identity, toolchain and harness preflight
+      shell: bash
+      run: python3 scripts/macos/ci.py preflight --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE"
+        --arch "$TARGET_ARCH" --root "$RUNNER_TEMP/swara-preflight"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-4
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-preflight/*.log
+
+          ${{ runner.temp }}/swara-preflight/*.json
+
+          ${{ runner.temp }}/swara-preflight/*.xml
+
+          ${{ runner.temp }}/swara-preflight/*.png
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-preflight/native-reference/*.json
+
+          ${{ runner.temp }}/swara-preflight/build/Testing/Temporary/LastTest.log*'
+      if: always()
+    - name: Public source-bound evidence, including failures
+      if: '!cancelled() && steps.scan-4.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: mac-preflight-arm64-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-preflight/*.log
+
+          ${{ runner.temp }}/swara-preflight/*.json
+
+          ${{ runner.temp }}/swara-preflight/*.xml
+
+          ${{ runner.temp }}/swara-preflight/*.png
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-preflight/native-reference/*.json
+
+          ${{ runner.temp }}/swara-preflight/build/Testing/Temporary/LastTest.log*'
+        if-no-files-found: error
+        retention-days: 7
+    needs:
+    - controls
+  preflight-intel:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      TARGET_ARCH: x86_64
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        submodules: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify immutable revision and pinned build frontend
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac\npython3 -m pip install --only-binary\
+        \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Source identity, toolchain and harness preflight
+      shell: bash
+      run: python3 scripts/macos/ci.py preflight --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE"
+        --arch "$TARGET_ARCH" --root "$RUNNER_TEMP/swara-preflight"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-4
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-preflight/*.log
+
+          ${{ runner.temp }}/swara-preflight/*.json
+
+          ${{ runner.temp }}/swara-preflight/*.xml
+
+          ${{ runner.temp }}/swara-preflight/*.png
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-preflight/native-reference/*.json
+
+          ${{ runner.temp }}/swara-preflight/build/Testing/Temporary/LastTest.log*'
+      if: always()
+    - name: Public source-bound evidence, including failures
+      if: '!cancelled() && steps.scan-4.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: mac-preflight-x86_64-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-preflight/*.log
+
+          ${{ runner.temp }}/swara-preflight/*.json
+
+          ${{ runner.temp }}/swara-preflight/*.xml
+
+          ${{ runner.temp }}/swara-preflight/*.png
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-preflight/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-preflight/native-reference/*.json
+
+          ${{ runner.temp }}/swara-preflight/build/Testing/Temporary/LastTest.log*'
+        if-no-files-found: error
+        retention-days: 7
+    needs:
+    - controls
+  universal:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false && (inputs.mode || (startsWith(github.ref,
+      'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref, 'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref, 'refs/heads/ci/mac142/build/') && 'build') || 'preflight')
+      != 'preflight' && (inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/build/') && 'build') || 'preflight') != 'focused'
+    needs:
+    - preflight-intel
+    - preflight-arm64
+    runs-on: macos-15-intel
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        submodules: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify immutable revision and pinned build frontend
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac\npython3 -m pip install --only-binary\
+        \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Build CI ad-hoc sealed universal AU/VST3 candidate
+      shell: bash
+      run: python3 scripts/macos/ci.py universal --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE"
+        --arch x86_64 --root "$RUNNER_TEMP/swara-universal"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Build and validate unnotarized 1.4.2 ZIP/PKG and corresponding source
+      if: env.EXECUTION_MODE != 'full'
+      shell: bash
+      run: python3 scripts/macos/package_release_candidate.py --repo-root "$GITHUB_WORKSPACE" --candidate-dir "$RUNNER_TEMP/swara-universal/unsigned-universal"
+        --juce-dir "$RUNNER_TEMP/swara-universal/JUCE" --source-sha "$REVIEWED_SHA" --version 1.4.2 --output-dir "$RUNNER_TEMP/swara-universal/packages"
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-5
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-universal/packages/SwaraXT-macOS-Universal-v1.4.2.zip
+
+          ${{ runner.temp }}/swara-universal/packages/SwaraXT-macOS-Universal-v1.4.2.pkg
+
+          ${{ runner.temp }}/swara-universal/packages/SwaraXT-macOS-Universal-v1.4.2-corresponding-source.tar.gz
+
+          ${{ runner.temp }}/swara-universal/packages/SHA256SUMS
+
+          ${{ runner.temp }}/swara-universal/packages/package-qa-manifest.json
+
+          '
+      if: always() && env.EXECUTION_MODE != 'full'
+    - name: Public unnotarized QA distribution packages
+      if: '!cancelled() && steps.scan-5.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: macos-qa-packages-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-universal/packages/SwaraXT-macOS-Universal-v1.4.2.zip
+
+          ${{ runner.temp }}/swara-universal/packages/SwaraXT-macOS-Universal-v1.4.2.pkg
+
+          ${{ runner.temp }}/swara-universal/packages/SwaraXT-macOS-Universal-v1.4.2-corresponding-source.tar.gz
+
+          ${{ runner.temp }}/swara-universal/packages/SHA256SUMS
+
+          ${{ runner.temp }}/swara-universal/packages/package-qa-manifest.json
+
+          '
+        if-no-files-found: warn
+        retention-days: 7
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-7
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-universal/swaraxt-unsigned-universal.tar.gz
+
+          ${{ runner.temp }}/swara-universal/archive-sha256.txt'
+      if: always()
+    - name: Public unqualified universal candidate
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: candidate-universal-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-universal/swaraxt-unsigned-universal.tar.gz
+
+          ${{ runner.temp }}/swara-universal/archive-sha256.txt'
+        if-no-files-found: error
+        retention-days: 7
+      if: '!cancelled() && steps.scan-7.outcome == ''success'''
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-9
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-universal/*.log
+
+          ${{ runner.temp }}/swara-universal/*.json
+
+          ${{ runner.temp }}/swara-universal/*.xml
+
+          ${{ runner.temp }}/swara-universal/*.png
+
+          ${{ runner.temp }}/swara-universal/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-universal/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-universal/native-reference/*.json
+
+          ${{ runner.temp }}/swara-universal/build/Testing/Temporary/LastTest.log*'
+      if: always()
+    - name: Public source-bound evidence, including failures
+      if: '!cancelled() && steps.scan-9.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: mac-universal-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-universal/*.log
+
+          ${{ runner.temp }}/swara-universal/*.json
+
+          ${{ runner.temp }}/swara-universal/*.xml
+
+          ${{ runner.temp }}/swara-universal/*.png
+
+          ${{ runner.temp }}/swara-universal/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-universal/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-universal/native-reference/*.json
+
+          ${{ runner.temp }}/swara-universal/build/Testing/Temporary/LastTest.log*'
+        if-no-files-found: error
+        retention-days: 7
+  smoke:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false && ((inputs.mode || (startsWith(github.ref,
+      'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref, 'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref, 'refs/heads/ci/mac142/build/') && 'build') || 'preflight')
+      == 'smoke' || (inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/build/') && 'build') || 'preflight') == 'full')
+    needs:
+    - universal
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        platform: &id001
+        - runner: macos-15
+          arch: arm64
+        - runner: macos-15-intel
+          arch: x86_64
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      TARGET_ARCH: ${{ matrix.platform.arch }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        submodules: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify immutable revision and pinned build frontend
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac\npython3 -m pip install --only-binary\
+        \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: candidate-universal-${{ github.sha }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/candidate-download
+    - name: Verify and smoke-test immutable universal candidate natively
+      shell: bash
+      run: python3 scripts/macos/ci.py smoke --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --arch
+        "$TARGET_ARCH" --root "$RUNNER_TEMP/swara-smoke" --candidate-download "$RUNNER_TEMP/candidate-download"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Verify owned AU cleanup even after failure
+      if: always()
+      shell: bash
+      run: python3 scripts/macos/ci.py cleanup --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --root
+        "$RUNNER_TEMP/swara-smoke"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-6
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-smoke/*.log
+
+          ${{ runner.temp }}/swara-smoke/*.json
+
+          ${{ runner.temp }}/swara-smoke/*.xml
+
+          ${{ runner.temp }}/swara-smoke/*.png
+
+          ${{ runner.temp }}/swara-smoke/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-smoke/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-smoke/native-reference/*.json
+
+          ${{ runner.temp }}/swara-smoke/build/Testing/Temporary/LastTest.log*'
+      if: always()
+    - name: Public source-bound evidence, including failures
+      if: '!cancelled() && steps.scan-6.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: mac-smoke-${{ matrix.platform.arch }}-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-smoke/*.log
+
+          ${{ runner.temp }}/swara-smoke/*.json
+
+          ${{ runner.temp }}/swara-smoke/*.xml
+
+          ${{ runner.temp }}/swara-smoke/*.png
+
+          ${{ runner.temp }}/swara-smoke/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-smoke/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-smoke/native-reference/*.json
+
+          ${{ runner.temp }}/swara-smoke/build/Testing/Temporary/LastTest.log*'
+        if-no-files-found: error
+        retention-days: 7
+  native:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false && (inputs.mode || (startsWith(github.ref,
+      'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref, 'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref, 'refs/heads/ci/mac142/build/') && 'build') || 'preflight')
+      == 'full'
+    needs:
+    - universal
+    - smoke
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        platform: *id001
+        profile:
+        - Release
+        - Debug
+        - asan-ubsan
+        - tsan
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 350
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      TARGET_ARCH: ${{ matrix.platform.arch }}
+      TARGET_PROFILE: ${{ matrix.profile }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        submodules: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify immutable revision and pinned build frontend
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac\npython3 -m pip install --only-binary\
+        \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: candidate-universal-${{ github.sha }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/candidate-download
+    - name: Complete native profile and exact-audio reference campaign
+      shell: bash
+      run: python3 scripts/macos/ci.py tests --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --arch
+        "$TARGET_ARCH" --profile "$TARGET_PROFILE" --root "$RUNNER_TEMP/swara-native" --candidate-download "$RUNNER_TEMP/candidate-download"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Verify owned AU cleanup even after failure
+      if: always()
+      shell: bash
+      run: python3 scripts/macos/ci.py cleanup --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --root
+        "$RUNNER_TEMP/swara-native"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-6
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-native/*.log
+
+          ${{ runner.temp }}/swara-native/*.json
+
+          ${{ runner.temp }}/swara-native/*.xml
+
+          ${{ runner.temp }}/swara-native/*.png
+
+          ${{ runner.temp }}/swara-native/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-native/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-native/native-reference/*.json
+
+          ${{ runner.temp }}/swara-native/build/Testing/Temporary/LastTest.log*'
+      if: always()
+    - name: Public source-bound evidence, including failures
+      if: '!cancelled() && steps.scan-6.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: mac-native-${{ matrix.platform.arch }}-${{ matrix.profile }}-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-native/*.log
+
+          ${{ runner.temp }}/swara-native/*.json
+
+          ${{ runner.temp }}/swara-native/*.xml
+
+          ${{ runner.temp }}/swara-native/*.png
+
+          ${{ runner.temp }}/swara-native/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-native/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-native/native-reference/*.json
+
+          ${{ runner.temp }}/swara-native/build/Testing/Temporary/LastTest.log*'
+        if-no-files-found: error
+        retention-days: 7
+  qualification-gate:
+    if: always() && github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    needs:
+    - preflight-arm64
+    - preflight-intel
+    - universal
+    - smoke
+    - native
+    - focused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      PREFLIGHT_RESULT: ${{ needs.preflight-arm64.result == 'success' && needs.preflight-intel.result == 'success' && 'success' || 'failure'
+        }}
+      UNIVERSAL_RESULT: ${{ needs.universal.result }}
+      SMOKE_RESULT: ${{ needs.smoke.result }}
+      NATIVE_RESULT: ${{ needs.native.result }}
+      PYTHONDONTWRITEBYTECODE: '1'
+      FOCUSED_RESULT: ${{ needs.focused.result }}
+    steps:
+    - name: Verify public revision before evidence inspection
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        submodules: false
+        fetch-depth: 0
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        pattern: mac-*-${{ github.sha }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/qualification-evidence
+    - name: Independently validate current-run evidence and qualification scope
+      shell: bash
+      run: python3 scripts/macos/ci.py gate --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --root
+        "$RUNNER_TEMP/qualification-evidence"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+      if: always()
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-5
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: ${{ runner.temp }}/qualification-evidence/qualification-gate.json
+      if: always()
+    - name: Public final qualification decision
+      if: '!cancelled() && steps.scan-5.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: qualification-gate-${{ github.sha }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/qualification-evidence/qualification-gate.json
+        if-no-files-found: error
+        retention-days: 7
+  focused:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false && (inputs.mode || (startsWith(github.ref,
+      'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref, 'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref,
+      'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref, 'refs/heads/ci/mac142/build/') && 'build') || 'preflight')
+      == 'focused'
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: 180
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+      BASE_SHA: 3c9300fed91e7fbb50b305d61193d1eb8bb6f0e5
+      EXECUTION_MODE: ${{ inputs.mode || (startsWith(github.ref, 'refs/heads/ci/mac142/focused/') && 'focused') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/full/') && 'full') || (startsWith(github.ref, 'refs/heads/ci/mac142/smoke/') && 'smoke') || (startsWith(github.ref,
+        'refs/heads/ci/mac142/build/') && 'build') || 'preflight' }}
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+      TARGET_ARCH: ${{ matrix.platform.arch }}
+      TARGET_PROFILE: ${{ matrix.platform.profile }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        persist-credentials: false
+        fetch-depth: 0
+        submodules: false
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+      with:
+        python-version: '3.12'
+    - name: Verify immutable revision and pinned build frontend
+      shell: bash
+      run: "set -euo pipefail\ntest \"$GITHUB_REPOSITORY\" = Almeriya/usr39849123\ntest \"$SWARAXT_REPOSITORY_PRIVATE\" = false\n[[\
+        \ \"$REVIEWED_SHA\" =~ ^[0-9a-f]{40}$ ]]\ntest \"$REVIEWED_SHA\" = \"$GITHUB_SHA\"\ncase \"$GITHUB_REF\" in\n  refs/heads/ci/mac142/*)\
+        \ test \"$GITHUB_REF\" = \"refs/heads/ci/mac142/$EXECUTION_MODE/$REVIEWED_SHA\" ;;\nesac\npython3 -m pip install --only-binary\
+        \ :all: --require-hashes -r scripts/macos/requirements-frontend.txt"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Run focused release references or failure-specific controls
+      shell: bash
+      run: python3 scripts/macos/ci.py focused --source-sha "$REVIEWED_SHA" --base-source-sha "$BASE_SHA" --mode "$EXECUTION_MODE" --arch
+        "$TARGET_ARCH" --profile "$TARGET_PROFILE" --root "$RUNNER_TEMP/swara-focused"
+      env:
+        RUNNER_ENVIRONMENT: ${{ runner.environment }}
+    - name: Scan the allowlisted artifact files for credentials
+      id: scan-4
+      shell: bash
+      run: python3 scripts/macos/artifact_policy.py
+      env:
+        SWARA_UPLOAD_PATHS: '${{ runner.temp }}/swara-focused/*.log
+
+          ${{ runner.temp }}/swara-focused/*.json
+
+          ${{ runner.temp }}/swara-focused/*.xml
+
+          ${{ runner.temp }}/swara-focused/*.png
+
+          ${{ runner.temp }}/swara-focused/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-focused/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-focused/native-reference/*.json
+
+          ${{ runner.temp }}/swara-focused/build/Testing/Temporary/LastTest.log*'
+      if: always()
+    - name: Public source-bound evidence, including failures
+      if: '!cancelled() && steps.scan-4.outcome == ''success'''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: mac-focused-${{ matrix.platform.arch }}-${{ matrix.platform.profile }}-${{ github.sha }}-${{ github.run_attempt }}
+        path: '${{ runner.temp }}/swara-focused/*.log
+
+          ${{ runner.temp }}/swara-focused/*.json
+
+          ${{ runner.temp }}/swara-focused/*.xml
+
+          ${{ runner.temp }}/swara-focused/*.png
+
+          ${{ runner.temp }}/swara-focused/owned-login-*/*.log
+
+          ${{ runner.temp }}/swara-focused/owned-login-*/cleanup.json
+
+          ${{ runner.temp }}/swara-focused/native-reference/*.json
+
+          ${{ runner.temp }}/swara-focused/build/Testing/Temporary/LastTest.log*'
+        if-no-files-found: error
+        retention-days: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+        - runner: macos-15
+          arch: arm64
+          profile: Release
+        - runner: macos-15-intel
+          arch: x86_64
+          profile: Release
+        - runner: macos-15
+          arch: arm64
+          profile: tsan
+        - runner: macos-15-intel
+          arch: x86_64
+          profile: Debug
+        - runner: macos-15-intel
+          arch: x86_64
+          profile: tsan
+    needs:
+    - preflight-intel
+    - preflight-arm64

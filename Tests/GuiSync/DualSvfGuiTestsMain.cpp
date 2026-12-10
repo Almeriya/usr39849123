@@ -104,10 +104,15 @@ void process(SwaraXtAudioProcessor& processor)
 // Only read DSP after processing has returned, with no audio worker running.
 void checkApplied(SwaraXtAudioProcessor& processor, const Selection& wanted)
 {
-    const auto& dual = processor.engineForTests().experimentalSvfDualForTests();
+    const auto& engine = processor.engineForTests();
+    // Continuous idle firmware uses the normal bounded bank transition.
+    // Six 256-frame callbacks cover the fades, preparation and SRC lookahead.
+    for (int block = 0; block < 6 && !equal(engine.appliedFilterSelectionForTests(), wanted); ++block)
+        process(processor);
+    const auto& dual = engine.experimentalSvfDualForTests();
     expect(dual.routing() == wanted.routing && dual.mode1() == wanted.mode1
-        && dual.mode2() == wanted.mode2,
-        "requested configuration applied by audio processing");
+        && dual.mode2() == wanted.mode2 && equal(engine.appliedFilterSelectionForTests(), wanted),
+        "requested configuration applied within the bounded bank transition");
 }
 
 void selectionMatrix()
@@ -213,7 +218,7 @@ void selectionMatrix()
     std::printf("Selection matrix: %d configurations, real controls + processBlock\n", count);
 }
 
-void calibrationAndSession()
+void calibrationAndPersistence()
 {
     SwaraXtAudioProcessor processor;
     processor.prepareToPlay(48000.0, 256);
@@ -248,16 +253,57 @@ void calibrationAndSession()
     }
     juce::MemoryBlock dualState;
     processor.getStateInformation(dualState);
-    expect(classicState == dualState, "experimental GUI selection adds no serialized data");
+    expect(classicState != dualState, "requested Dual selection is serialized");
     const auto beforeRestore = processor.experimentalSvfSelection();
     processor.setStateInformation(classicState.getData(), static_cast<int>(classicState.getSize()));
-    expect(equal(beforeRestore, processor.experimentalSvfSelection()), "session restoration preserves session-only selection");
-    processor.setCurrentProgram(1);
-    expect(equal(beforeRestore, processor.experimentalSvfSelection()), "factory preset does not overwrite experimental session choice");
+    expect(equal({}, processor.experimentalSvfSelection()), "Classic host state replaces the previously requested Dual model");
+    editor.refreshExperimentalSvfForTests();
+    expect(main.filterModelForTests().getSelectedId() == 1, "Classic restore refreshes the open editor");
+    processor.setStateInformation(dualState.getData(), static_cast<int>(dualState.getSize()));
+    editor.refreshExperimentalSvfForTests();
+    expect(main.filterModelForTests().getSelectedId() == 2, "Dual restore refreshes the open editor");
+    expect(equal(beforeRestore, processor.experimentalSvfSelection()), "editor sync leaves the restored cohort intact");
+    juce::String error;
+    expect(processor.loadPresetEntry(processor.getPresetEntries().front(), error)
+           && equal({}, processor.experimentalSvfSelection()), "factory browse restores canonical Classic");
     SwaraXtAudioProcessor fresh;
     fresh.setStateInformation(dualState.getData(), static_cast<int>(dualState.getSize()));
-    expect(! fresh.experimentalSvfSelection().enabled, "saved state cannot enable Dual in fresh instance");
-    std::printf("Calibration + session compatibility: executed\n");
+    expect(equal(beforeRestore, fresh.experimentalSvfSelection()), "headless restore selects the complete Dual configuration");
+    fresh.prepareToPlay(48000, 256);
+    process(fresh);
+    checkApplied(fresh, beforeRestore);
+    std::printf("Calibration + filter persistence: executed\n");
+}
+
+void qualitySelector()
+{
+    using Q = swaraxt::FilterQuality;
+    SwaraXtAudioProcessor processor;
+    SwaraXtAudioProcessorEditor editor(processor);
+    auto& main = editor.mainPanelForTests();
+    auto& quality = main.filterQualityForTests();
+    expect(quality.selectedIndex() == 1, "quality selector reflects the fixture's Normal preference");
+    click(quality.buttonForTests(0));
+    expect(processor.filterQuality() == Q::eco && quality.selectedIndex() == 0,
+           "FILTER selector changes the requested instance quality");
+    editor.contextMenuCallbackForTests()(301);
+    expect(processor.filterQuality() == Q::high && quality.selectedIndex() == 2,
+           "context menu selection updates the FILTER selector");
+    juce::MemoryBlock project;
+    processor.getStateInformation(project);
+    click(quality.buttonForTests(1));
+    processor.setStateInformation(project.getData(), static_cast<int>(project.getSize()));
+    editor.refreshExperimentalSvfForTests();
+    expect(quality.selectedIndex() == 2 && swaraxt::ui::UiPreferences::loadFilterQuality() == Q::normal,
+           "restored instance quality is visible without replacing the global default");
+    processor.setExperimentalSvfEnabled(true);
+    editor.refreshExperimentalSvfForTests();
+    expect(main.filterQualityLabelForTests().getText() == "CLASSIC" && quality.selectedIndex() == 2,
+           "Dual keeps the selected quality visible and identifies its Classic ownership");
+    click(quality.buttonForTests(0));
+    expect(processor.filterQuality() == Q::eco && quality.selectedIndex() == 0,
+           "quality remains selectable while Dual owns the DSP");
+    processor.selectFilterQuality(Q::normal);
 }
 
 void concurrentProcessing()
@@ -439,11 +485,38 @@ void presetSelectorPopulation()
         expect(processor.getPresetEntries().size() == static_cast<size_t>(processor.getNumPrograms()),
                "clean CI state has factory presets only");
         expectPresetSelectorMatches(processor, preset, "empty-user-dir");
+#if defined(__APPLE__)
+        // Give the Cocoa popup a native peer and wait for its modal component.
+        editor.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+        editor.setVisible(true);
+        const auto* previousModal = juce::Component::getCurrentlyModalComponent();
+#endif
         preset.showPopup();
         expect(preset.isPopupActive(), "preset popup opens with only factory presets");
+#if defined(__APPLE__)
+        juce::Component::SafePointer<juce::Component> popup;
+        expect(pumpUntil([&] {
+            auto* modal = juce::Component::getCurrentlyModalComponent();
+            if (modal != nullptr && modal != previousModal
+                && &modal->getLookAndFeel() == &preset.getLookAndFeel())
+                popup = modal;
+            return popup != nullptr;
+        }, 1000), "factory-only preset popup enters native modal state");
+        // Cancel this menu through JUCE's modal callback, as the editor does on teardown.
+        const auto selectedId = preset.getSelectedId();
+        if (popup != nullptr)
+            popup->exitModalState(0);
+        // JUCE deletes the menu and notifies the selector in the same deferred modal
+        // update. Wait for both before inspecting the result on slower Cocoa runners.
+        expect(pumpUntil([&] {
+            return popup.getComponent() == nullptr && ! preset.isPopupActive();
+        }, 5000), "factory-only native preset popup is destroyed and its selector closes");
+        expect(preset.getSelectedId() == selectedId, "preset popup cancellation keeps the selected preset");
+#else
         juce::PopupMenu::dismissAllActiveMenus();
         expect(pumpUntil([&] { return ! preset.isPopupActive(); }, 1000),
                "factory-only preset popup dismisses");
+#endif
     }
 
     {
@@ -689,7 +762,8 @@ int main()
 #endif
     juce::ScopedJuceInitialiser_GUI juce;
     selectionMatrix();
-    calibrationAndSession();
+    calibrationAndPersistence();
+    qualitySelector();
     concurrentProcessing();
     coherentPublication();
     allocationAudit();

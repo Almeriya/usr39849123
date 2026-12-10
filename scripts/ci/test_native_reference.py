@@ -242,7 +242,7 @@ class GateReportTests(unittest.TestCase):
                 'after_sha256': PLUGINVAL_AFTER, 'compiler_portability': PLUGINVAL_PORTABILITY,
                 'binary_sha256': 'a' * 64,
             }
-            (directory / 'pluginval.log').write_text('Num plugins found: 1\nStrictness level: 10\nv1.4.0\nSUCCESS\n')
+            (directory / 'pluginval.log').write_text('Num plugins found: 1\nStrictness level: 10\nv1.4.2\nSUCCESS\n')
             (directory / 'validator-extensive.log').write_text('Result: 100 tests passed, 0 tests failed\n')
         (reference / 'manifest.json').write_text(json.dumps(data['native_audio_reference']))
         data['native_audio_reference_manifest_sha256'] = sha(reference / 'manifest.json')
@@ -704,6 +704,18 @@ class ReviewedSourceCompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'checksum'):
             current.checked_file(self.source, self.CONTRACT, '0' * 64)
 
+    def test_hd_layout_append_reverses_to_the_sealed_fixture(self):
+        relative = current.HD_LAYOUT_FILE
+        data = (self.source / relative).read_bytes()
+        historical = current.checked_file(
+            self.source, relative, current.HD_LAYOUT_HISTORICAL_SHA256)
+        self.assertEqual(current.digest(historical), current.HD_LAYOUT_HISTORICAL_SHA256)
+
+        for changed in (data + b'\n', data.replace(b'"HD Synthesis", true', b'"HD Synthesis", false')):
+            self._write(relative, changed)
+            with self.assertRaisesRegex(RuntimeError, 'checksum mismatch'):
+                current.checked_file(self.root, relative, current.HD_LAYOUT_HISTORICAL_SHA256)
+
     def test_one_changed_source_byte_is_rejected(self):
         data = bytearray((self.source / self.PATCH).read_bytes())
         data[0] ^= 0x01
@@ -715,7 +727,10 @@ class ReviewedSourceCompatibilityTests(unittest.TestCase):
     def test_load_package_reaches_positive_admission(self):
         package = current.load_package(self.source)
         self.assertEqual(package['policy'], current.POLICY)
-        self.assertEqual(len(package['source_fixtures']), 12)
+        fixtures = {entry['path'] for entry in package['source_fixtures']}
+        self.assertEqual(len(fixtures), 14)
+        self.assertIn('Tests/Parity/SelectedAudioGoldens.h', fixtures)
+        self.assertIn(self.HELPER, fixtures)
 
 
 @unittest.skipUnless(sys.platform.startswith('linux'), 'Fixture admission tests require Linux')
@@ -733,6 +748,7 @@ class FixtureAdmissionTestsLinux(unittest.TestCase):
         self.source = Path(__file__).resolve().parents[2]
         self.tmp = tempfile.TemporaryDirectory(prefix='swara-fixture-')
         self.addCleanup(self.tmp.cleanup)
+        self.current_expected = next(e['sha256'] for e in current.load_package(self.source)['source_fixtures'] if e['path'] == self.RELATIVE)
         self.tmp_root = Path(self.tmp.name)
 
     def _write_fixture(self, content: bytes):
@@ -741,8 +757,8 @@ class FixtureAdmissionTestsLinux(unittest.TestCase):
         target.write_bytes(content)
 
     def test_positive_current_source_accepted(self):
-        """Positive control: current post-Mission-06 source accepted via reverse transformation."""
-        current.checked_file(self.source, self.RELATIVE, self.EXPECTED)
+        """Positive control: current Variant D source matches its authenticated package."""
+        current.checked_file(self.source, self.RELATIVE, self.current_expected)
 
     def test_positive_original_source_accepted(self):
         """Positive control: original pre-Mission-06 source accepted directly."""
@@ -751,6 +767,12 @@ class FixtureAdmissionTestsLinux(unittest.TestCase):
         # transformation (direct hash match).
         data = (self.source / self.RELATIVE).read_bytes()
         normalized = data.replace(b'\r\n', b'\n')
+        # Reconstruct the prior fixture before exercising the historical adapter.
+        normalized = normalized.replace(b'../Parity/SelectedAudioGoldens.h',
+                                        b'../Parity/CurrentAudioGoldens.h')
+        normalized = normalized.replace(b'swaraxt_selected_golden::', b'swaraxt_current_golden::')
+        self._write_fixture(normalized)
+        current.checked_file(self.tmp_root, self.RELATIVE, self.EXPECTED)
         original = normalized.replace(
             b'struct FilterCapture {\n    std::vector<float> input;\n    std::vector<float> output;\n};',
             b'struct FilterCapture {\n    std::vector<float> input;\n    std::vector<float> stage1;\n    std::vector<float> stage2;\n    std::vector<float> stage3;\n    std::vector<float> stage4;\n    std::vector<float> output;\n};'
@@ -775,7 +797,7 @@ class FixtureAdmissionTestsLinux(unittest.TestCase):
         )
         self._write_fixture(modified)
         with self.assertRaises(RuntimeError):
-            current.checked_file(self.tmp_root, self.RELATIVE, self.EXPECTED)
+            current.checked_file(self.tmp_root, self.RELATIVE, self.current_expected)
 
     def test_negative_single_char_change(self):
         """Negative control: unrelated parameter change is rejected."""
@@ -783,7 +805,7 @@ class FixtureAdmissionTestsLinux(unittest.TestCase):
         modified = current_data.replace(b'8000.0f', b'8001.0f', 1)
         self._write_fixture(modified)
         with self.assertRaises(RuntimeError):
-            current.checked_file(self.tmp_root, self.RELATIVE, self.EXPECTED)
+            current.checked_file(self.tmp_root, self.RELATIVE, self.current_expected)
 
     def test_negative_missing_process_call(self):
         """Negative control: removed filter call is rejected."""
@@ -794,7 +816,7 @@ class FixtureAdmissionTestsLinux(unittest.TestCase):
         modified = normalized.replace(target, b'')
         self._write_fixture(modified)
         with self.assertRaises(RuntimeError):
-            current.checked_file(self.tmp_root, self.RELATIVE, self.EXPECTED)
+            current.checked_file(self.tmp_root, self.RELATIVE, self.current_expected)
 
     def test_negative_modified_expected_checksum(self):
         """Negative control: modified historical expected checksum is rejected."""

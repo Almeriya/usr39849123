@@ -1,6 +1,7 @@
 // Copyright 2026 MontroneDSP. SPDX-License-Identifier: GPL-3.0-or-later
 #include <JuceHeader.h>
 #include "Plugin/PluginProcessor.h"
+#include "../RateConversion/RateConversionExpectations.h"
 #include "Plugin/SwaraXtParameterLayout.h"
 #include "Engine/Filter/ShruthiSvfSection2Control.h"
 #include <algorithm>
@@ -39,6 +40,7 @@ using namespace swaraxt;
 using Access = ManualSwitchTestAccess;
 using Selection = ExperimentalSvfSelection;
 constexpr double nativeRate = SwaraXtEngine::kInternalSampleRate;
+constexpr int delaySamples = swaraxt::test::kExpectedFilterDelay;
 constexpr float dcThreshold = 1.e-7f;
 int failures = 0;
 thread_local bool inAudio = false;
@@ -62,6 +64,12 @@ void set(SwaraXtAudioProcessor& p, const char* id, float value) {
     auto* a = p.getApvts().getParameter(id); check(a != nullptr, id);
     if (a) a->setValueNotifyingHost(a->convertTo0to1(value));
 }
+std::unique_ptr<SwaraXtAudioProcessor> makeLegacyProcessor()
+{
+    auto processor = std::make_unique<SwaraXtAudioProcessor>();
+    processor->engineForTests().setFirmwareLifecycleForTests(swaraxt::SwaraXtEngine::FirmwareLifecycle::legacy);
+    return processor;
+}
 void setup(SwaraXtAudioProcessor& p, int route, int fx = 0) {
     set(p, IDs::osc1Shape, 1); set(p, IDs::osc1Param, 0); set(p, IDs::osc1Range, 0); set(p, IDs::osc2Shape, 0);
     set(p, IDs::mixBalance, 0); set(p, IDs::mixSub, 0); set(p, IDs::mixNoise, 0);
@@ -78,7 +86,7 @@ void setup(SwaraXtAudioProcessor& p, int route, int fx = 0) {
 }
 struct Trace {
     SwaraXtEngine* engine = nullptr;
-    std::array<float, 256> fifo {};
+    std::array<float, delaySamples> fifo {};
     size_t cursor = 0;
     uint32_t pending = 0;
     int64_t lastInput = -1, lastOutput = -1, exactZero = -1, firstDrain = -1;
@@ -102,8 +110,8 @@ struct Trace {
         for (int i = 0; i < b.samples; ++i) {
             const auto n = static_cast<int64_t>(b.nativeBlockIndex) * 40 + i;
             const float u = b.dualUndelayed[i], y = t.fifo[t.cursor];
-            t.fifo[t.cursor] = u; t.cursor = (t.cursor + 1) % 256;
-            if (u != 0) { t.pending = 256; t.lastInput = n; } else if (t.pending) --t.pending;
+            t.fifo[t.cursor] = u; t.cursor = (t.cursor + 1) % delaySamples;
+            if (u != 0) { t.pending = delaySamples; t.lastInput = n; } else if (t.pending) --t.pending;
             check(bits(y, b.manualSwitch[i].raw), "real processor FIFO matches an independently indexed stream");
             if (y != 0) t.lastOutput = n;
             if (t.panic) {
@@ -134,7 +142,7 @@ struct Trace {
         check(actual.samples == t.fifo && actual.cursor == t.cursor && actual.pending == t.pending, "FIFO ownership and pending state remain exact");
         if (t.lastInput >= 0 && t.exactZero >= 0 && !t.pending) {
             ++t.blocksAfterEmpty;
-            check(t.lastOutput == t.lastInput + 256, "final nonzero FIFO sample is delivered exactly 256 native ticks after insertion");
+            check(t.lastOutput == t.lastInput + delaySamples, "final nonzero FIFO sample is delivered after the selected native delay");
         }
         if (e.drainingForTests()) {
             if (t.firstDrain < 0) { t.firstDrain = static_cast<int64_t>(b.nativeBlockIndex + 1) * 40; t.drainInput = b.postVca[b.samples - 1]; }
@@ -153,9 +161,9 @@ void process(SwaraXtAudioProcessor& p, juce::AudioBuffer<float>& b, juce::MidiBu
 }
 struct ReleaseResult { bool slept = false; int sleepHost = -1; Trace trace; uint64_t blocks = 0, dcSamples = 0; double peak = 0; };
 ReleaseResult release(int route, int fx, double rate, int size, int offCode, bool requireSleep, bool compare) {
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, route, fx); p->prepareToPlay(rate, size);
+    auto p = makeLegacyProcessor(); setup(*p, route, fx); p->prepareToPlay(rate, size);
     std::unique_ptr<SwaraXtAudioProcessor> control;
-    if (compare) { control = std::make_unique<SwaraXtAudioProcessor>(); setup(*control, route, fx); control->prepareToPlay(rate, size); control->engineForTests().setDormancyEnabledForTests(false); }
+    if (compare) { control = makeLegacyProcessor(); setup(*control, route, fx); control->prepareToPlay(rate, size); control->engineForTests().setDormancyEnabledForTests(false); }
     ReleaseResult result; result.trace.engine = &p->engineForTests(); p->engineForTests().setDebugTapSink(&result.trace, Trace::tap);
     juce::AudioBuffer<float> b(2, size), c(2, size); juce::MidiBuffer m, cm; m.ensureSize(4096); cm.ensureSize(4096);
     const int off = (4096 / size + 1) * size;
@@ -219,14 +227,14 @@ ReleaseResult release(int route, int fx, double rate, int size, int offCode, boo
     e.setDebugTapSink(nullptr, nullptr); result.trace.engine = nullptr; p.reset(); control.reset(); messages(); return result;
 }
 void fifoAndFirmwareGuard() {
-    for (int fill : {1, 37, 256}) {
-        auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 0, 0); p->prepareToPlay(48000, 64); auto& e = p->engineForTests();
-        std::array<float, 256> expected {};
+    for (int fill : {1, delaySamples / 2, delaySamples}) {
+        auto p = makeLegacyProcessor(); setup(*p, 0, 0); p->prepareToPlay(48000, 64); auto& e = p->engineForTests();
+        std::array<float, delaySamples> expected {};
         for (int i = 0; i < fill; ++i) { const float x = static_cast<float>(i + 1) / 1024; Access::delay(e).process(x); expected[static_cast<size_t>(i)] = x; }
-        for (int n = 0; n < 256; ++n) { check(Access::tail(e), "FIFO pending samples protect eligibility until final delivery"); const float y = Access::tick(e); check(bits(y, expected[static_cast<size_t>((fill + n) % 256)]), "tagged FIFO independently indexes full and partial histories"); }
+        for (int n = 0; n < delaySamples; ++n) { check(Access::tail(e), "FIFO pending samples protect eligibility until final delivery"); const float y = Access::tick(e); check(bits(y, expected[static_cast<size_t>((fill + n) % delaySamples)]), "tagged FIFO independently indexes full and partial histories"); }
         check(!Access::delay(e).tailActive(), "FIFO reports empty only after final queued sample");
     }
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 1, 0);
+    auto p = makeLegacyProcessor(); setup(*p, 1, 0);
     set(*p, "mod.row1.source", static_cast<float>(shruthi::MOD_SRC_AUDIO)); set(*p, "mod.row1.destination", static_cast<float>(shruthi::MOD_DST_PWM_1)); set(*p, "mod.row1.amount", 32);
     p->prepareToPlay(48000, 64); juce::AudioBuffer<float> audio(2, 64); juce::MidiBuffer midi; midi.ensureSize(4096);
     midi.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0);
@@ -238,13 +246,13 @@ void fifoAndFirmwareGuard() {
     check(Access::source(e) && !e.drainingForTests(), "audio-source firmware contract cannot be replaced with inserted drain zeros");
 }
 void longReleaseAndSwitches() {
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 2); set(*p, IDs::env2Release, 127); p->prepareToPlay(48000, 64);
+    auto p = makeLegacyProcessor(); setup(*p, 2); set(*p, IDs::env2Release, 127); p->prepareToPlay(48000, 64);
     juce::AudioBuffer<float> b(2, 64); juce::MidiBuffer m; m.ensureSize(4096); m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0);
     double peak = 0;
     for (int n = 0; n < 1600; ++n) { if (n == 64) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0); process(*p, b, m); for (int i = 0; i < 64; ++i) peak = std::max(peak, std::abs(static_cast<double>(b.getSample(0, i)))); check(!p->engineForTests().dormantForTests(), "maximum-length release cannot sleep while voice/VCA is active"); }
     check(peak > .01 && !p->engineForTests().shruthiPart().voice().amplitude_envelope_dead(), "long release remains musically active at test endpoint"); p.reset(); messages();
     for (bool initial : {false, true}) for (int phase : {1, 2, 3}) {
-        auto a = std::make_unique<SwaraXtAudioProcessor>(); setup(*a, 1, 0); a->setExperimentalSvfEnabled(initial); a->prepareToPlay(48000, 32);
+        auto a = makeLegacyProcessor(); setup(*a, 1, 0); a->setExperimentalSvfEnabled(initial); a->prepareToPlay(48000, 32);
         juce::AudioBuffer<float> x(2, 32); juce::MidiBuffer midi; midi.ensureSize(4096); midi.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0);
         bool sent = false, prepared = false;
         for (int n = 0; n < 600; ++n) { if (n == 64) a->setExperimentalSvfEnabled(!initial); if (!sent && Access::phase(a->engineForTests()) == phase) { midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0); sent = true; }
@@ -257,7 +265,7 @@ void longReleaseAndSwitches() {
 }
 void exactVcaGate() {
     for (int route = 0; route < 3; ++route) {
-        auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, route, 0); p->prepareToPlay(48000, 64); auto& e = p->engineForTests();
+        auto p = makeLegacyProcessor(); setup(*p, route, 0); p->prepareToPlay(48000, 64); auto& e = p->engineForTests();
         for (int i = 0; i < 40; ++i) Access::drive(e, 1);
         bool positive = false;
         for (int i = 0; i < 512; ++i) {
@@ -275,7 +283,7 @@ void exactVcaGate() {
 struct WakeReplay {
     SwaraXtEngine* engine = nullptr;
     ShruthiSvfDual fresh;
-    std::array<float, 256> fifo {};
+    std::array<float, delaySamples> fifo {};
     size_t cursor = 0;
     std::vector<float> native;
     WakeReplay() { native.reserve(8192); }
@@ -292,7 +300,7 @@ struct WakeReplay {
         t.fresh.setFirmwareCutoff(v.cutoff()); t.fresh.setFirmwareResonance(v.resonance());
         if (s.control2 != ShruthiSvfSection2Control::legacyFollow) { const auto cv = reconstructSvfSection2(e.shruthiPart().patch(), v, s.cutoff2, s.resonance2, s.control2 == ShruthiSvfSection2Control::relative); t.fresh.setFirmwareCutoff2(cv.cutoff); t.fresh.setFirmwareResonance2(cv.resonance); }
         for (int i = 0; i < b.samples; ++i) {
-            const float y = t.fifo[t.cursor]; t.fifo[t.cursor] = t.fresh.process(b.postShruthiMixer[i], b.vcaTarget[i]); t.cursor = (t.cursor + 1) % 256;
+            const float y = t.fifo[t.cursor]; t.fifo[t.cursor] = t.fresh.process(b.postShruthiMixer[i], b.vcaTarget[i]); t.cursor = (t.cursor + 1) % delaySamples;
             check(bits(y, b.filterOutput[i]), "wake uses independently constructed fresh SVF and empty FIFO, with no stale state");
             const float output = y * .5f;
             check(bits(output, b.postVca[i]), "wake applies established master/quality gains exactly once"); t.native.push_back(output);
@@ -302,7 +310,7 @@ struct WakeReplay {
 void wakeContracts() {
     int cases = 0;
     for (double rate : {44100., 48000., 96000., 192000.}) for (int size : {64, 128, 256}) for (int offset : {0, 17, size - 1}) {
-        auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, cases % 3); p->prepareToPlay(rate, size);
+        auto p = makeLegacyProcessor(); setup(*p, cases % 3); p->prepareToPlay(rate, size);
         juce::AudioBuffer<float> b(2, size); juce::MidiBuffer m; m.ensureSize(4096); m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0);
         for (int i = 0; i < 32; ++i) process(*p, b, m);
         if (cases % 3 == 0) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
@@ -329,12 +337,12 @@ void wakeContracts() {
             if (first < 0 && std::abs(host[i]) > 1.e-6f) first = static_cast<int>(i);
         }
         check(first >= offset && first < static_cast<int>(host.size()), "no pre-event output or lost wake attack");
-        check(p->getLatencySamples() == static_cast<int>(std::ceil(384 * rate / nativeRate)), "wake preserves declared fixed PDC");
+        check(p->getLatencySamples() == swaraxt::test::expectedPdc(rate), "wake preserves declared fixed PDC");
         std::printf("Wake rate=%.0f block=%d offset=%d firstAudible=%d\n", rate, size, offset, first); ++cases; p.reset(); messages();
     }
 }
 std::vector<float> partition(double rate, int size) {
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 2, 0); p->prepareToPlay(rate, size);
+    auto p = makeLegacyProcessor(); setup(*p, 2, 0); p->prepareToPlay(rate, size);
     const int wake = (static_cast<int>(rate * 4) / 256 + 1) * 256 + 17;
     const int end = (wake + 8192 + 255) / 256 * 256;
     std::vector<float> output; output.reserve(static_cast<size_t>(end)); juce::AudioBuffer<float> b(2, size); juce::MidiBuffer m; m.ensureSize(4096);
@@ -348,11 +356,11 @@ std::vector<float> partition(double rate, int size) {
 }
 void partitionContracts() {
     for (double rate : {44100., 48000., 96000., 192000.}) { const auto a = partition(rate, 1); messages(); for (int size : {16, 64, 256}) { const auto b = partition(rate, size); check(a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(float)) == 0, "release, exact drain, dormant interval and wake are host-block-partition independent"); messages(); } }
-    for (int size : {1, 16, 32, 64}) { auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 1); p->prepareToPlay(384000, size); juce::AudioBuffer<float> b(2, size); juce::MidiBuffer m; m.ensureSize(4096); for (int pos = 0; pos < 8192; pos += size) { if (pos == 0) m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0); if (pos == 1024) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0); process(*p, b, m); for (int i = 0; i < size; ++i) check(std::isfinite(b.getSample(0, i)), "384 kHz tiny-call wake/release remains finite and bounded"); } p.reset(); messages(); }
+    for (int size : {1, 16, 32, 64}) { auto p = makeLegacyProcessor(); setup(*p, 1); p->prepareToPlay(384000, size); juce::AudioBuffer<float> b(2, size); juce::MidiBuffer m; m.ensureSize(4096); for (int pos = 0; pos < 8192; pos += size) { if (pos == 0) m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0); if (pos == 1024) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0); process(*p, b, m); for (int i = 0; i < size; ++i) check(std::isfinite(b.getSample(0, i)), "384 kHz tiny-call wake/release remains finite and bounded"); } p.reset(); messages(); }
 }
 void cancellationAndFxPrograms() {
     for (int route = 0; route < 3; ++route) {
-        auto p = std::make_unique<SwaraXtAudioProcessor>(); auto control = std::make_unique<SwaraXtAudioProcessor>();
+        auto p = makeLegacyProcessor(); auto control = makeLegacyProcessor();
         for (auto* a : {p.get(), control.get()}) { setup(*a, route, 0); a->prepareToPlay(48000, 64); Access::queuedDrain(a->engineForTests()); }
         juce::AudioBuffer<float> first(2, 1), referenceFirst(2, 1), x(2, 64), y(2, 64); juce::MidiBuffer mx, my; mx.ensureSize(4096); my.ensureSize(4096);
         const auto before = p->engineForTests().debugInternalBlockCount(); p->setExperimentalSvfEnabled(false);
@@ -365,7 +373,7 @@ void cancellationAndFxPrograms() {
         }
         check(identical, "cancelled Dual drain request preserves queued output, DC history and the next attack bit-for-bit"); p.reset(); control.reset(); messages();
     }
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); auto control = std::make_unique<SwaraXtAudioProcessor>();
+    auto p = makeLegacyProcessor(); auto control = makeLegacyProcessor();
     for (auto* a : {p.get(), control.get()}) { setup(*a, 2, 7); a->prepareToPlay(48000, 64); }
     control->engineForTests().setDormancyEnabledForTests(false);
     juce::AudioBuffer<float> x(2, 64), y(2, 64); juce::MidiBuffer mx, my; mx.ensureSize(4096); my.ensureSize(4096); bool identical = true;
@@ -380,7 +388,7 @@ void cancellationAndFxPrograms() {
 }
 void internalClockContracts() {
     for (int mode : {0, 1, 2}) {
-        auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 1, 0); set(*p, IDs::seqMode, static_cast<float>(mode)); set(*p, IDs::seqTempo, 40); set(*p, IDs::seqGate, 5); p->prepareToPlay(48000, 64);
+        auto p = makeLegacyProcessor(); setup(*p, 1, 0); set(*p, IDs::seqMode, static_cast<float>(mode)); set(*p, IDs::seqTempo, 40); set(*p, IDs::seqGate, 5); p->prepareToPlay(48000, 64);
         juce::AudioBuffer<float> b(2, 64); juce::MidiBuffer m; m.ensureSize(4096); m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0); bool sawClosed = false;
         for (int n = 0; n < 1500; ++n) {
             if (n == 128 && mode == 0) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
@@ -393,7 +401,7 @@ void internalClockContracts() {
     }
 }
 void autonomousVcaContract() {
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 0, 0);
+    auto p = makeLegacyProcessor(); setup(*p, 0, 0);
     set(*p, IDs::lfo1Wave, static_cast<float>(shruthi::LFO_WAVEFORM_SQUARE)); set(*p, IDs::lfo1Rate, 80);
     set(*p, IDs::lfo1Attack, 0); set(*p, IDs::lfo1Retrig, 0);
     set(*p, "mod.row1.source", static_cast<float>(shruthi::MOD_SRC_LFO_1)); set(*p, "mod.row1.destination", static_cast<float>(shruthi::MOD_DST_VCA)); set(*p, "mod.row1.amount", 63);
@@ -412,7 +420,7 @@ void autonomousVcaContract() {
     check(opened && closed && !p->engineForTests().shruthiPart().running(), "autonomous VCA fixture cycles after note release and internal-clock stop");
 }
 void drainingControlEditContract() {
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 0, 0); p->prepareToPlay(48000, 64);
+    auto p = makeLegacyProcessor(); setup(*p, 0, 0); p->prepareToPlay(48000, 64);
     juce::AudioBuffer<float> b(2, 64); juce::MidiBuffer m; m.ensureSize(4096);
     m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0);
     for (int n = 0; n < 1000; ++n) { if (n == 64) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0); process(*p, b, m); if (p->engineForTests().drainingForTests()) break; }
@@ -426,14 +434,14 @@ void drainingControlEditContract() {
           "removing a closed-envelope gate during drainage resumes its newly audible firmware VCA");
 }
 void envelopeGateContracts() {
-    auto p = std::make_unique<SwaraXtAudioProcessor>(); setup(*p, 0, 0);
+    auto p = makeLegacyProcessor(); setup(*p, 0, 0);
     set(*p, IDs::lfo1Wave, static_cast<float>(shruthi::LFO_WAVEFORM_SQUARE)); set(*p, IDs::lfo1Rate, 80); set(*p, IDs::lfo1Attack, 0); set(*p, IDs::lfo1Retrig, 0);
     set(*p, "mod.row1.source", static_cast<float>(shruthi::MOD_SRC_LFO_1)); set(*p, "mod.row1.destination", static_cast<float>(shruthi::MOD_DST_VCA)); set(*p, "mod.row1.amount", 63);
     p->prepareToPlay(48000, 64); juce::AudioBuffer<float> b(2, 64); juce::MidiBuffer m; m.ensureSize(4096); m.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(110)), 0);
     for (int n = 0; n < 4500 && (n < 65 || !p->engineForTests().dormantForTests()); ++n) { if (n == 64) m.addEvent(juce::MidiMessage::noteOff(1, 48), 0); process(*p, b, m); }
     check(p->engineForTests().dormantForTests(), "ordinary hard ENV2 gating still permits dormancy with other multiplicative VCA factors");
     for (int variant = 0; variant < 3; ++variant) {
-        auto a = std::make_unique<SwaraXtAudioProcessor>(); setup(*a, 0, 0);
+        auto a = makeLegacyProcessor(); setup(*a, 0, 0);
         if (variant == 0) { set(*a, "mod.row9.amount", 0); set(*a, "mod.row12.source", static_cast<float>(shruthi::MOD_SRC_ENV_2)); set(*a, "mod.row12.destination", static_cast<float>(shruthi::MOD_DST_VCA)); set(*a, "mod.row12.amount", 63); }
         if (variant == 1) set(*a, IDs::lfo2Retrig, static_cast<float>(shruthi::LFO_MODE_MASTER));
         if (variant == 2) { set(*a, "mod.row1.source", static_cast<float>(shruthi::MOD_SRC_LFO_1)); set(*a, "mod.row1.destination", static_cast<float>(shruthi::MOD_DST_TRIGGER_ENV_2)); set(*a, "mod.row1.amount", 63); }
@@ -442,11 +450,129 @@ void envelopeGateContracts() {
     }
 }
 
+void continuousLifecycleContract()
+{
+    using Lifecycle = SwaraXtEngine::FirmwareLifecycle;
+    struct Render
+    {
+        std::unique_ptr<SwaraXtAudioProcessor> processor = std::make_unique<SwaraXtAudioProcessor>();
+        SwaraXtEngine& engine = processor->engineForTests();
+        juce::AudioBuffer<float> audio {2, 128};
+        juce::MidiBuffer midi;
+        bool sawDrain = false;
+        bool sawBias = false;
+        bool usedHd = false;
+
+        Render(bool hd, bool dual, bool distortion, bool reference)
+        {
+            setup(*processor, 1, distortion ? 1 : 0);
+            set(*processor, IDs::synthesisHd, hd ? 1.f : 0.f);
+            set(*processor, IDs::perfGlide, 127);
+            set(*processor, IDs::perfLegato, 1);
+            set(*processor, IDs::dspFxParam1, 127);
+            set(*processor, IDs::dspFxParam2, 63);
+            processor->setExperimentalSvfEnabled(dual);
+            if (reference)
+                engine.setFirmwareLifecycleForTests(Lifecycle::continuous);
+            processor->prepareToPlay(48000, 128);
+            engine.setDebugTapSink(this, capture);
+            midi.ensureSize(4096);
+        }
+
+        static void capture(void* context, const SwaraXtEngine::DebugBlockCapture& capture)
+        {
+            auto& observed = *static_cast<Render*>(context);
+            observed.sawDrain |= observed.engine.drainingForTests();
+            observed.sawBias |= observed.engine.terminalFxBiasForTests();
+            observed.usedHd = capture.hdRenderer;
+        }
+    };
+
+    constexpr int rate = 48000, frames = 128;
+    for (const bool hd : {false, true})
+        for (const bool dual : {false, true})
+            for (const bool distortion : {false, true})
+            {
+                Render reference(hd, dual, distortion, true);
+                Render optimized(hd, dual, distortion, false);
+                check(optimized.engine.usesOptimizedFirmwareForTests()
+                      && !reference.engine.usesOptimizedFirmwareForTests(),
+                      "default renderer selects production optimized R02");
+                check(optimized.processor->getName() == "Swara XT", "production processor identity");
+                bool sameOutput = true, slept = false;
+                const auto advance = [&](int count)
+                {
+                    for (auto* render : {&reference, &optimized})
+                    {
+                        render->audio.setSize(2, count, false, false, true);
+                        process(*render->processor, render->audio, render->midi);
+                        slept |= render->engine.dormantForTests() || render->engine.dcDrainingForTests();
+                    }
+                    const auto* expected = reference.audio.getReadPointer(0);
+                    sameOutput &= std::equal(expected, expected + count, optimized.audio.getReadPointer(0));
+                };
+                for (auto* render : {&reference, &optimized})
+                    render->midi.addEvent(juce::MidiMessage::noteOn(1, 48, static_cast<juce::uint8>(100)), 0);
+                for (int i = 0; i < 80; ++i)
+                    advance(frames);
+                for (auto* render : {&reference, &optimized})
+                    render->midi.addEvent(juce::MidiMessage::noteOn(1, 60, static_cast<juce::uint8>(100)), 0);
+                advance(frames);
+                for (auto* render : {&reference, &optimized})
+                {
+                    check(render->usedHd == hd && render->engine.experimentalSvfEnabledForTests() == dual,
+                          "continuous fixture exercises the requested synthesis and filter");
+                    render->midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+                    render->midi.addEvent(juce::MidiMessage::noteOff(1, 60), 0);
+                }
+                const auto pitchAtRelease = optimized.engine.shruthiPart().voice().pitch_value();
+                const auto renderedBefore = optimized.engine.cpuProfileForTests().nativeBlocksRendered;
+                for (int pos = 0; pos < rate * 4;)
+                {
+                    // Once the terminal gate is armed, make each possible
+                    // sleep transition observable at the callback boundary.
+                    const int count = std::min(rate * 4 - pos, reference.sawBias ? 1 : frames);
+                    advance(count);
+                    pos += count;
+                }
+                const double nativeOutput = static_cast<double>(optimized.engine.cpuProfileForTests().nativeBlocksRendered
+                    - renderedBefore) * SwaraXtEngine::kAudioBlockSize;
+                check(std::abs(nativeOutput - 4.0 * nativeRate) <= SwaraXtEngine::kAudioBlockSize,
+                      "silent interval retains the native render cadence within one queued transaction");
+                check(!reference.sawDrain && !optimized.sawDrain && !slept,
+                      "continuous lifecycle never drains or retires the native render");
+                if (distortion)
+                    check(reference.sawBias && optimized.sawBias, "continuous distortion fixture reaches terminal bias");
+                const auto pitchAfterRelease = optimized.engine.shruthiPart().voice().pitch_value();
+                check(pitchAfterRelease > pitchAtRelease
+                      && pitchAfterRelease == reference.engine.shruthiPart().voice().pitch_value(),
+                      "portamento continues through release with the full reference pitch progression");
+
+                for (auto* render : {&reference, &optimized})
+                    render->midi.addEvent(juce::MidiMessage::noteOn(1, 55, static_cast<juce::uint8>(110)), 17);
+                float peak = 0.0f;
+                for (int i = 0; i < 48; ++i)
+                {
+                    advance(frames);
+                    peak = std::max(peak, optimized.audio.getMagnitude(0, 0, frames));
+                }
+                check(peak > .01f, "continuous lifecycle sounds after a long release");
+                check(sameOutput, "optimized output matches the full continuous reference");
+                check(optimized.processor->getLatencySamples() == swaraxt::test::expectedPdc(rate),
+                      "continuous lifecycle preserves Variant D PDC");
+                for (auto* render : {&reference, &optimized})
+                {
+                    render->processor.reset();
+                    messages();
+                }
+            }
+}
+
 void retriggerDuringTerminalBias()
 {
     for (const bool dual : {false, true})
     {
-        auto processor = std::make_unique<SwaraXtAudioProcessor>();
+        auto processor = makeLegacyProcessor();
         setup(*processor, 1, 1);
         processor->setExperimentalSvfEnabled(dual);
         set(*processor, IDs::dspFxParam1, 127);
@@ -491,7 +617,7 @@ void retriggerDuringTerminalBias()
 
 void feedbackDelayRetirement()
 {
-    auto processor = std::make_unique<SwaraXtAudioProcessor>();
+    auto processor = makeLegacyProcessor();
     processor->setCurrentProgram(0);
     set(*processor, IDs::dspFxProgram, 7);
     set(*processor, IDs::dspFxParam1, 127);
@@ -536,7 +662,7 @@ void terminalBiasContracts()
         for (const bool dual : {false, true})
             for (const int fx : {1, 16})
             {
-                auto processor = std::make_unique<SwaraXtAudioProcessor>();
+                auto processor = makeLegacyProcessor();
                 setup(*processor, 1, fx);
                 processor->setExperimentalSvfEnabled(dual);
                 set(*processor, IDs::dspFxParam1, 127);
@@ -606,7 +732,7 @@ void terminalBiasContracts()
                     recovered = std::max(recovered, audio.getMagnitude(0, 0, blockSize));
                 }
                 check(recovered > .01f && !engine.dormantForTests(), "retrigger resumes a retired FX path");
-                check(processor->getLatencySamples() == static_cast<int>(std::ceil(384 * rate / nativeRate)),
+                check(processor->getLatencySamples() == swaraxt::test::expectedPdc(rate),
                       "terminal FX retirement preserves fixed PDC");
                 processor.reset();
                 messages();
@@ -620,12 +746,13 @@ int main(int argc, char** argv) {
 #endif
     const std::string mode = argc > 1 ? argv[1] : "contracts";
     if (argc > 2) { artifacts = argv[2]; std::filesystem::create_directories(artifacts); }
-    if (mode != "guard" && mode != "fx" && mode != "fx-export" && mode != "clock" && mode != "modulation" && mode != "edit" && mode != "terminal") for (int route = 0; route < 3; ++route) release(route, 0, 48000, 64, 0, true, true);
+    if (mode != "guard" && mode != "fx" && mode != "fx-export" && mode != "clock" && mode != "modulation" && mode != "edit" && mode != "terminal" && mode != "continuous") for (int route = 0; route < 3; ++route) release(route, 0, 48000, 64, 0, true, true);
     if (mode == "contracts") {
         fifoAndFirmwareGuard(); exactVcaGate(); longReleaseAndSwitches(); wakeContracts(); partitionContracts(); cancellationAndFxPrograms(); internalClockContracts(); autonomousVcaContract(); envelopeGateContracts(); drainingControlEditContract();
         for (int fx : {3, 6, 7, 8}) release(2, fx, 48000, 64, 0, false, true);
         for (int code : {120, 123}) release(1, 0, 48000, 64, code, true, true);
         terminalBiasContracts();
+        continuousLifecycleContract();
     } else if (mode == "guard") fifoAndFirmwareGuard();
     else if (mode == "fx") release(2, 6, 48000, 64, 0, false, true);
     else if (mode == "fx-export") release(2, 6, 48000, 64, 0, false, false);
@@ -633,6 +760,7 @@ int main(int argc, char** argv) {
     else if (mode == "modulation") autonomousVcaContract();
     else if (mode == "edit") drainingControlEditContract();
     else if (mode == "terminal") terminalBiasContracts();
+    else if (mode == "continuous") continuousLifecycleContract();
     else check(mode == "repro", "known fixture mode");
     messages(); check(heapOperations == 0, "no callback allocation, reallocation or free");
 #if defined(_MSC_VER) && defined(_DEBUG)

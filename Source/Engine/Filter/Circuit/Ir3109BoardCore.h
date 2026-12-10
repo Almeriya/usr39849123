@@ -3,6 +3,11 @@
 #include "Engine/Filter/Circuit/Ir3109Pole.h"
 #include <array>
 #include <algorithm>
+#include <cstdint>
+#include <cstring>
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
+#include <xmmintrin.h>
+#endif
 
 namespace swaraxt {
 
@@ -79,6 +84,24 @@ public:
     double resonanceCv() const noexcept { return resonanceCv_; }
     double vcaControl() const noexcept { return vcaCv_ / 5; }
     bool outputTailActive() const noexcept { return std::abs(lastOutput_) > 1.e-7 || std::abs(outputAc_.state()) > 1.e-7; }
+    bool signalAtZero() const noexcept {
+#if defined(SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS)
+        if (identityForLatencyTests) return false;
+#endif
+        return inputAc_.state() == 0.0 && inputPole_.state() == 0.0
+            && compensationAc_.state() == 0.0 && sharedAc_.state() == 0.0
+            && vcaIvPole_.state() == 0.0 && outputAc_.state() == 0.0
+            && outputPole_.state() == 0.0 && lastOutput_ == 0.0
+            && std::all_of(poles_.begin(), poles_.end(), [](const auto& pole) {
+                return pole.integrator() == 0.0 && pole.output() == 0.0;
+            });
+    }
+    void advanceZeroSignalControls(int oversamples) noexcept {
+        // Replay the actual recurrence. Audio coefficients can be calculated
+        // on the next nonzero input because every signal state is still zero.
+        for (int i = 0; i < oversamples; ++i)
+            advanceControlSample();
+    }
     static double cutoffHzFromCv(double cv) noexcept {
         // Recovered ir3109_scaling.py empirical transfer prior. Selected trim
         // settings: R40=3k (30k+3k input), R41=0 (68k bias). Both are within the
@@ -100,13 +123,14 @@ public:
 #if defined(SWARAXT_ENABLE_DUAL_SVF_INTEGRATION_TESTS)
         if (identityForLatencyTests) return input;
 #endif
-        cutoffCv_ += cutoffAlpha_ * (cutoffTarget_ - cutoffCv_);
-        resonanceCv_ += resonanceAlpha_ * (resonanceTarget_ - resonanceCv_);
-        vcaCv_ += vcaAlpha_ * (vcaTarget_ - vcaCv_);
-        if (vcaTarget_ == 0 && vcaCv_ < 1.e-12) vcaCv_ = 0;
+        advanceControlSample();
         if (cutoffCv_ != lastCutoffCv_) {
             const auto hz = cutoffHzFromCv(cutoffCv_);
-            for (auto& pole : poles_) pole.setCutoffHz(hz);
+            // The board prepares all four poles at the same rate and uses unity frequency scaling.
+            auto& first = poles_.front();
+            first.setCutoffHz(hz);
+            for (auto pole = poles_.begin() + 1; pole != poles_.end(); ++pole)
+                pole->copyCutoffCoefficientsFrom(first);
             lastCutoffCv_ = cutoffCv_;
         }
         // The input and output op-amp inversions cancel at the output jack.
@@ -114,9 +138,12 @@ public:
         const double mixer = inputPole_.low(inputAc_.high(static_cast<double>(input) * kSourceVoltsPerUnit));
         const double compensation = compensationAc_.high(mixer) * kCompensationDivider;
         const double biasCurrent = resonanceCv_ / 33000; // R24 ideal servo, Q2
-        const auto feedback = [&](double output) noexcept {
+        const auto feedbackArgument = [&](double output) noexcept {
             const double differential = compensation - sharedAc_.previewHigh(output) * kFeedbackDivider;
-            return 68000 * biasCurrent * std::tanh(differential / (2 * kOtaThermalVoltageVolts));
+            return differential / (2 * kOtaThermalVoltageVolts);
+        };
+        const auto feedback = [&](double output) noexcept {
+            return 68000 * biasCurrent * std::tanh(feedbackArgument(output));
         };
         double estimate = poles_[3].output();
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
@@ -124,7 +151,7 @@ public:
 #endif
         for (int iteration = 0; iteration < iterations && biasCurrent > 0; ++iteration) {
             double predicted = .68 * mixer + feedback(estimate); // R35/R33
-            for (auto& pole : poles_) predicted = pole.preview(predicted, pole.snapshot()).output;
+            for (auto& pole : poles_) predicted = pole.previewStage<true, true>(predicted, pole.snapshot()).output;
             const double residual = predicted - estimate;
             estimate += .72 * residual;
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
@@ -134,8 +161,13 @@ public:
 #endif
             if (std::abs(residual) < 1.e-9) break;
         }
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
+        double filtered = .68 * mixer + zeroControlledTanh(biasCurrent, 68000 * biasCurrent,
+            feedbackArgument(estimate));
+#else
         double filtered = .68 * mixer + feedback(estimate);
-        for (auto& pole : poles_) filtered = pole.process(filtered);
+#endif
+        for (auto& pole : poles_) filtered = pole.processStage<true>(filtered);
 #if defined(SWARAXT_ENABLE_IR3109_SOLVER_TESTS) && SWARAXT_IR3109_SOLVER_TRACE
         solverTrace_.estimate = estimate;
         solverTrace_.filtered = filtered;
@@ -154,6 +186,39 @@ public:
         return static_cast<float>(lastOutput_);
     }
 private:
+#if defined(_MSC_VER) && defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
+    static double zeroControlledTanh(double control, double gain, double argument) noexcept
+    {
+        std::uint64_t controlBits = 0;
+        std::memcpy(&controlBits, &control, sizeof controlBits);
+        if ((controlBits << 1) == 0)
+        {
+            std::uint64_t argumentBits = 0;
+            std::memcpy(&argumentBits, &argument, sizeof argumentBits);
+            const auto absBits = argumentBits & 0x7fffffffffffffffull;
+            // Keep the CRT for non-finite inputs, subnormals, and arguments
+            // whose tanh can round into the subnormal range. A finite normal
+            // result can only add inexact. Skip it only when inexact is
+            // already sticky and all exceptions are masked.
+            const bool normalResult = absBits >= 0x0020000000000000ull
+                && absBits < 0x7ff0000000000000ull;
+            if (absBits == 0 || (normalResult && (_mm_getcsr() & 0x1fa0u) == 0x1fa0u))
+            {
+                const std::uint64_t sign = (controlBits ^ argumentBits) & 0x8000000000000000ull;
+                double zero;
+                std::memcpy(&zero, &sign, sizeof zero);
+                return zero;
+            }
+        }
+        return gain * std::tanh(argument);
+    }
+#endif
+    void advanceControlSample() noexcept {
+        cutoffCv_ += cutoffAlpha_ * (cutoffTarget_ - cutoffCv_);
+        resonanceCv_ += resonanceAlpha_ * (resonanceTarget_ - resonanceCv_);
+        vcaCv_ += vcaAlpha_ * (vcaTarget_ - vcaCv_);
+        if (vcaTarget_ == 0 && vcaCv_ < 1.e-12) vcaCv_ = 0;
+    }
 #if defined(_MSC_VER) && !defined(_DEBUG)
     struct DoubleDouble { double hi, lo; };
     static DoubleDouble splitSum(double a, double b) noexcept
@@ -179,6 +244,17 @@ private:
         p.lo += a.hi * b.lo + a.lo * b.hi;
         return splitSum(p.hi, p.lo);
     }
+#if defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
+    static bool exactScaleOperand(double value) noexcept
+    {
+        std::uint64_t bits = 0;
+        std::memcpy(&bits, &value, sizeof bits);
+        // A shift of at most 16 leaves exponents 17–2030 in the normal
+        // range. Multiplication by a positive power of two preserves signed zero.
+        const auto exponent = (bits >> 52) & 0x7ff;
+        return (bits << 1) == 0 || (exponent >= 17 && exponent <= 2030);
+    }
+#endif
     static double referenceExp2(double x) noexcept
     {
         const double n = std::nearbyint(x);
@@ -194,6 +270,15 @@ private:
             sum = addExact(sum, term);
         }
         const int scale = static_cast<int>(n);
+#if defined(_M_X64) && !defined(_M_ARM64EC) && !defined(__clang__)
+        if (scale >= -16 && scale <= 16 && exactScaleOperand(sum.hi) && exactScaleOperand(sum.lo))
+        {
+            const std::uint64_t bits = static_cast<std::uint64_t>(scale + 1023) << 52;
+            double power;
+            std::memcpy(&power, &bits, sizeof power);
+            return sum.hi * power + sum.lo * power;
+        }
+#endif
         return std::ldexp(sum.hi, scale) + std::ldexp(sum.lo, scale);
     }
 #endif
