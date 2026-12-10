@@ -7,6 +7,7 @@ on:
     branches:
       - 'ci/classic-apple-perf-r01/**'
       - 'ci/classic-apple-perf-probe/**'
+      - 'ci/classic-apple-perf-guard/**'
 
 permissions:
   contents: read
@@ -94,6 +95,43 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: classic-apple-research-arm64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/swara-classic-research/research.cms
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: warn
+
+  intel-guard:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false && startsWith(github.ref, 'refs/heads/ci/classic-apple-perf-guard/')
+    name: x86_64 guarded feedback AU and VST3 comparison
+    runs-on: macos-15-intel
+    timeout-minutes: 85
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      PYTHONDONTWRITEBYTECODE: '1'
+      SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Pinned build frontend
+        run: |
+          python3 -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+      - name: Exact Intel baseline and candidate callback comparison
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 -B Tools/Performance/Apple/hosted-intel-guard.py "$RUNNER_TEMP/swara-classic-research"
+      - name: Credential scan and encrypt private research evidence
+        if: always()
+        run: bash Tools/Performance/Apple/encrypt-evidence.sh
+      - name: Retain encrypted research evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: classic-apple-research-x86_64-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/swara-classic-research/research.cms
           compression-level: 0
           retention-days: 7

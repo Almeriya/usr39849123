@@ -118,10 +118,12 @@ def first_difference(left, right):
     return None
 
 
-def compare(args, prepare=None, launch=None):
+def compare(args, prepare=None, launch=None, workloads=None, baseline_control=False):
     args.output.mkdir(parents=True, exist_ok=False)
-    workloads = list(cases(args.pilot))
+    workloads = list(cases(args.pilot) if workloads is None else workloads)
+    control_bundle = args.a if baseline_control else args.b
     report = {'environment': environment(), 'format': args.format, 'pilot': args.pilot,
+              'control_binary': 'A' if baseline_control else 'B',
               'binaries': {label: identity(path) for label, path in
                            [('host', args.host), ('A', args.a), ('B', args.b)]},
               'exactness': [], 'timing': [], 'timing_conditions': [], 'decision': 'INCOMPLETE'}
@@ -130,7 +132,7 @@ def compare(args, prepare=None, launch=None):
             raise RuntimeError('Expected only the executing native architecture')
     save(args.output / 'comparison.json', report)
     exact = {}
-    for label, path in (('A', args.a), ('B', args.b), ('B-control', args.b)):
+    for label, path in (('A', args.a), ('B', args.b), ('B-control', control_bundle)):
         bundle = prepare(path) if prepare else path
         exact[label] = [execute(args, bundle, case, 'exact-' + label, True, launch) for case in workloads]
     for case, (a_path, a), (b_path, b), (_, control) in zip(workloads, exact['A'], exact['B'], exact['B-control'], strict=True):
@@ -153,7 +155,7 @@ def compare(args, prepare=None, launch=None):
     if args.rounds < 0:
         raise ValueError("Round count cannot be negative")
     for trial in range(args.rounds):
-        members = [('A', args.a), ('B', args.b), ('control', args.b)]
+        members = [('A', args.a), ('B', args.b), ('control', control_bundle)]
         rotation = trial % len(members)
         members = members[rotation:] + members[:rotation]
         if trial % 2:
@@ -179,7 +181,8 @@ def compare(args, prepare=None, launch=None):
             if any(row[label][metric] <= 0 for row in rows for label in ('a', 'b', 'control')):
                 continue
             improvement = [100 * (1 - row['b'][metric] / row['a'][metric]) for row in rows]
-            control = [100 * (1 - row['control'][metric] / row['b'][metric]) for row in rows]
+            anchor = 'a' if baseline_control else 'b'
+            control = [100 * (1 - row['control'][metric] / row[anchor][metric]) for row in rows]
             deltas[metric] = {'paired_median_improvement_pct': statistics.median(improvement),
                               'trial_range_pct': [min(improvement), max(improvement)],
                               'control_pct': control}

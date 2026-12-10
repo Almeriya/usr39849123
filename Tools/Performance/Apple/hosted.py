@@ -77,7 +77,7 @@ def source_pair(root):
     return result
 
 
-def configure_build(source, build, juce, arch, raw):
+def configure_build(source, build, juce, arch, raw, product_only=False):
     configure = ['-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
                  f'-DCMAKE_OSX_ARCHITECTURES={arch}', '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0',
                  f'-DSWARAXT_JUCE_DIR={juce}']
@@ -85,13 +85,14 @@ def configure_build(source, build, juce, arch, raw):
         configure += ['-DSWARA_BUILD_STANDALONE=OFF', '-DSWARA_BUILD_SKIN_EDITOR=OFF',
                       '-DSWARA_RATE_RESEARCH_VARIANT=D', '-DSWARA_HD_RESEARCH_PLUGIN=OFF',
                       '-DSWARA_HOST_GROOVE_RESEARCH_PLUGIN=OFF', '-DSWARA_LIFECYCLE_RESEARCH_PLUGIN=OFF',
-                      '-DSWARA_BUILD_TESTS=ON', '-DSWARAXT_SHARE_TEST_JUCE:BOOL=ON',
-                      '-DSWARAXT_SHARE_TEST_PRODUCTION:BOOL=ON']
+                      f'-DSWARA_BUILD_TESTS={"OFF" if product_only else "ON"}',
+                      f'-DSWARAXT_SHARE_TEST_JUCE:BOOL={"OFF" if product_only else "ON"}',
+                      f'-DSWARAXT_SHARE_TEST_PRODUCTION:BOOL={"OFF" if product_only else "ON"}']
     run(['cmake', '-S', source, '-B', build, '-G', 'Ninja', *configure], output=raw / f'{build.name}-configure.log')
     targets = ('SwaraXT_AU', 'SwaraXT_VST3', 'SwaraXTApplePluginHost', *TESTS, 'SwaraXTIR3109SolverTests')
     argv = ['cmake', '--build', build, '--parallel', '3']
     if source != TOOLS:
-        argv += ['--target', *targets]
+        argv += ['--target', *(targets[:2] if product_only else targets)]
     run(argv, output=raw / f'{build.name}-build.log', timeout=2200)
     shutil.copyfile(build / 'compile_commands.json', raw / f'{build.name}-compile-commands.json')
     if source != TOOLS:
@@ -99,9 +100,9 @@ def configure_build(source, build, juce, arch, raw):
             output=raw / f'{build.name}-compile-and-link.txt')
 
 
-def verify_profile(arch):
+def verify_profile(arch, ref_scope='classic-apple-perf-r01'):
     head = os.environ['GITHUB_SHA']
-    require(os.environ['GITHUB_REF'] == f'refs/heads/ci/classic-apple-perf-r01/{head}', 'Expected reviewed exact research ref')
+    require(os.environ['GITHUB_REF'] == f'refs/heads/ci/{ref_scope}/{head}', 'Expected reviewed exact research ref')
     require(git('rev-parse', 'HEAD') == head and not git('status', '--porcelain'), 'Research checkout mismatch')
     require(git('merge-base', BASELINE, head) == BASELINE, 'Research tooling must start from the qualified baseline')
     changed = git('diff', '--name-only', BASELINE, head).splitlines()

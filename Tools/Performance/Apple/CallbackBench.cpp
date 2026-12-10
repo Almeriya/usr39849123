@@ -257,6 +257,20 @@ double percentile(std::vector<int64_t> data, double fraction)
 int main(int argc, char** argv)
 {
     try {
+        if (argc == 4 && std::string_view(argv[1]) == "AU" && std::string_view(argv[3]) == "--discover-only") {
+            const juce::ScopedJuceInitialiser_GUI gui;
+            juce::AudioUnitPluginFormat format;
+            juce::OwnedArray<juce::PluginDescription> types;
+            format.findAllTypesForFile(types, argv[2]);
+            if (types.isEmpty()) {
+                std::puts("AU_DISCOVERY_PENDING");
+                return 2;
+            }
+            require(types.size() == 1 && types[0]->name == "Swara XT" && types[0]->version == "1.4.2"
+                    && types[0]->manufacturerName == "MontroneDSP", "Unexpected discovered AU identity");
+            std::puts("AU_DISCOVERY_EXACT_PASS");
+            return 0;
+        }
         require(argc >= 10 && argc <= 12, "Arguments: AU|VST3 BUNDLE SCENE QUALITY RATE BLOCK INSTANCES CALLBACKS OUTPUT_PREFIX [--timing-only] [--original]");
         const std::string_view format = argv[1], sceneName = argv[3], qualityName = argv[4];
         const auto* scene = std::find_if(std::begin(scenes), std::end(scenes), [&](const Scene& candidate) { return sceneName == candidate.name; });
