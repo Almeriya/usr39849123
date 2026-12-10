@@ -121,7 +121,8 @@ constexpr Scene scenes[] = {
     {"fresh-idle"}, {"settled-idle"}, {"zero-resonance", 0.0f}, {"moderate-resonance"},
     {"maximum-resonance", 1.0f}, {"self-oscillation", 0.96f, 10}, {"driven-bass", 0.72f, 9, 36},
     {"fast-cutoff-lfo"}, {"continuous-cutoff"}, {"cutoff-envelope"}, {"release"}, {"retrigger"},
-    {"fx-delay", 0.72f, 9}, {"fx-crush-delay", 0.25f, 1}, {"dual-svf"}
+    {"fx-delay", 0.72f, 9}, {"fx-crush-delay", 0.25f, 1}, {"dual-svf"},
+    {"feedback-transition"}, {"quality-transition"}
 };
 
 juce::XmlElement& parameter(juce::XmlElement& state, const char* id)
@@ -140,6 +141,7 @@ struct Instance
     juce::AudioBuffer<float> audio;
     juce::MidiBuffer midi;
     juce::AudioProcessorParameter* cutoffAutomation = nullptr;
+    juce::AudioProcessorParameter* resonanceAutomation = nullptr;
 };
 
 void configure(Instance& instance, StateEditor editState, const Scene& scene, int quality, bool original)
@@ -197,10 +199,12 @@ void configure(Instance& instance, StateEditor editState, const Scene& scene, in
                 && static_cast<float>(parameter(xml, filterResonance).getDoubleAttribute("value")) == scene.resonance,
                 "Audio parameter restore failed");
     });
-    if (mode == "continuous-cutoff") {
+    if (mode == "continuous-cutoff" || mode == "feedback-transition") {
+        auto*& automation = mode == "continuous-cutoff" ? instance.cutoffAutomation : instance.resonanceAutomation;
+        const auto* name = mode == "continuous-cutoff" ? "Filter Cutoff" : "Filter Resonance";
         for (auto* candidate : plugin.getParameters())
-            if (candidate->getName(64) == "Filter Cutoff") instance.cutoffAutomation = candidate;
-        require(instance.cutoffAutomation != nullptr && instance.cutoffAutomation->isAutomatable(), "Missing cutoff automation");
+            if (candidate->getName(64) == name) automation = candidate;
+        require(automation != nullptr && automation->isAutomatable(), "Missing host automation parameter");
     }
 }
 
@@ -217,6 +221,14 @@ void schedule(Instance& instance, const Scene& scene, int block, int warm, int f
     if (mode == "retrigger" && block >= 0) {
         if (block % 16 == 0) instance.midi.addEvent(juce::MidiMessage::noteOff(1, scene.note), frames - 1);
         if (block % 16 == 1) instance.midi.addEvent(juce::MidiMessage::noteOn(1, scene.note, (juce::uint8)100), frames - 1);
+    }
+    if (mode == "quality-transition" && block > 0 && block % 64 == 0)
+        instance.midi.addEvent(juce::MidiMessage::noteOn(1, scene.note, (juce::uint8)100), 0);
+    if (auto* resonance = instance.resonanceAutomation) {
+        if ((block + warm) % 80 == 0) {
+            constexpr std::array<float, 4> levels {0.0f, 0.5f, 1.0f, 0.0f};
+            resonance->setValueNotifyingHost(levels[static_cast<size_t>((block + warm) / 80) % levels.size()]);
+        }
     }
     if (auto* cutoff = instance.cutoffAutomation) {
         const auto t = (block + warm) % 80;
@@ -303,7 +315,17 @@ int main(int argc, char** argv)
         const int warm = (warmSamples + frames - 1) / frames;
         uint64_t hash = 14695981039346656037ull;
         float peak = 0.0f, warmPeak = 0.0f;
+        int activeQuality = quality;
         for (int block = -warm; block < callbacks; ++block) {
+            if (sceneName == "quality-transition" && block > 0 && block % 64 == 0) {
+                activeQuality = (activeQuality + 1) % 3;
+                for (auto& instance : instances) {
+                    State wrapped;
+                    instance.plugin->getStateInformation(wrapped);
+                    editState(wrapped, [&](juce::XmlElement& xml) { xml.setAttribute("filterQuality", activeQuality); });
+                    instance.plugin->setStateInformation(wrapped.getData(), static_cast<int>(wrapped.getSize()));
+                }
+            }
             for (auto& instance : instances) schedule(instance, *scene, block, warm, frames, rate);
             const auto beforeCpu = cpuTime();
             const auto before = Clock::now();
@@ -347,7 +369,7 @@ int main(int argc, char** argv)
         instances.front().plugin->getStateInformation(state);
         State componentState;
         editState(state, [&](juce::XmlElement& xml) {
-            require(xml.getIntAttribute("filterQuality", -1) == quality, "Quality changed during benchmark");
+            require(xml.getIntAttribute("filterQuality", -1) == activeQuality, "Quality changed during benchmark");
             juce::AudioProcessor::copyXmlToBinary(xml, componentState);
         });
         if (capture) write(prefix + ".audio.f32le", audio.data(), audio.size() * sizeof(float));
