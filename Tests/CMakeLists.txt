@@ -463,6 +463,16 @@ elseif(MSVC)
 endif()
 
 swaraxt_add_plugin_console_test(SwaraXTShruthiFactoryPresetTests Presets/ShruthiFactoryPresetTestsMain.cpp)
+
+# Explicit offline corpus target. Link the same implementation archive as VST3.
+add_executable(SwaraXTFactoryPresetRender EXCLUDE_FROM_ALL Presets/FactoryPresetRenderMain.cpp)
+target_include_directories(SwaraXTFactoryPresetRender PRIVATE
+    "$<TARGET_PROPERTY:SwaraXT,JUCE_GENERATED_SOURCES_DIRECTORY>"
+    "${SWARAXT_JUCE_DIR}/modules")
+target_compile_definitions(SwaraXTFactoryPresetRender PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+target_link_libraries(SwaraXTFactoryPresetRender PRIVATE SwaraXT SwaraXTFonts)
+swaraxt_configure_shruthi_target(SwaraXTFactoryPresetRender)
+
 swaraxt_add_plugin_console_test(SwaraXTFilterPresetAuthorityTests Architecture/FilterPresetAuthorityTests.cpp)
 target_compile_definitions(SwaraXTFilterPresetAuthorityTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 swaraxt_add_plugin_console_test(SwaraXTPresetStateRestoreTests Presets/PresetStateRestoreTestsMain.cpp)

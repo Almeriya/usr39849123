@@ -15,6 +15,13 @@
 #include "Plugin/SwaraXtParameterLayout.h"
 #include "Plugin/ShruthiFactoryPresetData.h"
 #include "Plugin/ApvtsFactoryPresetData.h"
+#include "Plugin/CommunityFactoryPresetData.h"
+
+namespace swaraxt {
+inline constexpr int kCommunityFactoryPresetStart =
+    kUserFactoryPresetStart + static_cast<int>(kUserFactoryPresetCount);
+}
+
 class SwaraXtAudioProcessor : public juce::AudioProcessor,
                               private juce::AudioProcessorValueTreeState::Listener {
  public:
@@ -23,6 +30,8 @@ class SwaraXtAudioProcessor : public juce::AudioProcessor,
         juce::File file;
         int factoryIndex = -1;
         bool isFactory = false;
+        juce::String author {};
+        juce::String category {};
     };
 
     explicit SwaraXtAudioProcessor(
@@ -48,8 +57,8 @@ class SwaraXtAudioProcessor : public juce::AudioProcessor,
 
     int getNumPrograms() override
     {
-        return swaraxt::kUserFactoryPresetStart
-            + static_cast<int>(swaraxt::kUserFactoryPresetCount);
+        return swaraxt::kCommunityFactoryPresetStart
+            + static_cast<int>(swaraxt::kCommunityPresets.size());
     }
     int getCurrentProgram() override;
     void setCurrentProgram(int index) override;

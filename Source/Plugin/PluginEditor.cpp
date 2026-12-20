@@ -18,6 +18,12 @@ private:
     std::function<void()> action_;
 };
 
+juce::String presetMenuLabel(const SwaraXtAudioProcessor::PresetEntry& entry)
+{
+    return entry.author.isEmpty() ? entry.name
+                                 : entry.name + " (" + entry.author + ")";
+}
+
 const juce::Rectangle<float> companyWordmarkBounds { 489.5f, 24.0f, 134.0f, 21.0f };
 const juce::Rectangle<float> stoneWordmarkBounds { 492.5f, 19.5f, 128.0f, 30.0f };
 const juce::Rectangle<float> presetFrameBounds { 391.0f, 58.0f, 330.0f, 37.0f };
@@ -672,6 +678,7 @@ void SwaraXtAudioProcessorEditor::refreshPresetList()
 {
     const auto currentName = processor_.currentPresetName();
     const bool currentIsUser = processor_.currentPresetIsUser();
+    const int currentProgram = processor_.getCurrentProgram();
     presetEntries_ = processor_.getPresetEntries();
 
     // Detach while rebuilding so population cannot load a preset.
@@ -679,19 +686,42 @@ void SwaraXtAudioProcessorEditor::refreshPresetList()
     presetSelector_.removeListener(this);
     presetSelector_.clear(juce::dontSendNotification);
     presetSelector_.addSectionHeading("FACTORY");
-    int firstUser = -1;
+    std::vector<std::pair<juce::String, juce::PopupMenu>> categories;
+    const auto appendCommunityMenu = [&] {
+        juce::PopupMenu community;
+        for (auto& category : categories)
+            community.addSubMenu(category.first, std::move(category.second));
+        presetSelector_.getRootMenu()->addSubMenu("Community Collection", std::move(community));
+        categories.clear();
+    };
+    bool hasUserHeading = false;
     for (size_t index = 0; index < presetEntries_.size(); ++index)
     {
-        if (! presetEntries_[index].isFactory && firstUser < 0)
+        const auto& entry = presetEntries_[index];
+        if (entry.category.isNotEmpty())
         {
-            firstUser = static_cast<int>(index);
+            auto category = std::find_if(categories.begin(), categories.end(), [&](const auto& item) {
+                return item.first == entry.category;
+            });
+            if (category == categories.end())
+                category = categories.emplace(category, entry.category, juce::PopupMenu {});
+            category->second.addItem(static_cast<int>(index) + 1, presetMenuLabel(entry));
+            continue;
+        }
+        if (!categories.empty())
+            appendCommunityMenu();
+        if (!entry.isFactory && !hasUserHeading)
+        {
+            hasUserHeading = true;
             presetSelector_.addSeparator();
             presetSelector_.addSectionHeading("USER");
         }
-        presetSelector_.addItem(presetEntries_[index].name, static_cast<int>(index) + 1);
+        presetSelector_.addItem(entry.name, static_cast<int>(index) + 1);
     }
+    if (!categories.empty())
+        appendCommunityMenu();
     juce::Component::SafePointer<SwaraXtAudioProcessorEditor> safeThis(this);
-    for (juce::PopupMenu::MenuItemIterator it(*presetSelector_.getRootMenu(), false); it.next();)
+    for (juce::PopupMenu::MenuItemIterator it(*presetSelector_.getRootMenu(), true); it.next();)
     {
         auto& item = it.getItem();
         if (item.itemID > 0)
@@ -710,9 +740,12 @@ void SwaraXtAudioProcessorEditor::refreshPresetList()
 
     int selected = 0;
     for (size_t index = 0; index < presetEntries_.size(); ++index)
-        if (presetEntries_[index].name == currentName
-            && presetEntries_[index].isFactory != currentIsUser)
+    {
+        const auto& entry = presetEntries_[index];
+        if (currentIsUser ? !entry.isFactory && entry.name == currentName
+                          : entry.isFactory && entry.factoryIndex == currentProgram)
             selected = static_cast<int>(index) + 1;
+    }
 
     if (selected > 0)
         presetSelector_.setSelectedId(selected, juce::dontSendNotification);
@@ -858,11 +891,20 @@ void SwaraXtAudioProcessorEditor::timerCallback()
     refreshRestoreNotification();
     mainPanel_.refreshExperimentalSvf();
     const int index = presetSelector_.getSelectedId() - 1;
-    const bool identityMatches = index >= 0 && index < static_cast<int>(presetEntries_.size())
-        && presetEntries_[static_cast<size_t>(index)].name == processor_.currentPresetName()
-        && presetEntries_[static_cast<size_t>(index)].isFactory != processor_.currentPresetIsUser();
-    if (presetSelector_.getText() != processor_.currentPresetName()
-        || (index >= 0 && !identityMatches))
+    const auto name = processor_.currentPresetName();
+    const bool isUser = processor_.currentPresetIsUser();
+    if (index >= 0 && index < static_cast<int>(presetEntries_.size()))
+    {
+        const auto& entry = presetEntries_[static_cast<std::size_t>(index)];
+        const bool samePreset = isUser ? !entry.isFactory && entry.name == name
+                                       : entry.isFactory && entry.factoryIndex == processor_.getCurrentProgram();
+        if (samePreset && presetMenuLabel(entry) == presetSelector_.getText())
+            return;
+    }
+    else if (index < 0 && name == presetSelector_.getText())
+        return;
+
+    if (!presetEntries_.empty())
         refreshPresetList();
 }
 
