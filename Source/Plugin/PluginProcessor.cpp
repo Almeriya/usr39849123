@@ -5,6 +5,7 @@
 
 #include "Plugin/PluginEditor.h"
 #include "Plugin/ApvtsFactoryPresets.h"
+#include "Plugin/OriginalFactoryPresetData.h"
 #include "Plugin/ShruthiFactoryPresetData.h"
 #include "Plugin/ShruthiFactoryPresets.h"
 
@@ -102,15 +103,27 @@ constexpr std::array<int, 7> kFilterSelectionMaxima { 1, 2, 2, 2, 2, 127, 63 };
 
 // Indexed by the existing program order. All current patches use the canonical
 // Classic configuration, including latent Dual settings.
+constexpr int kCommunityFactoryPresetStart =
+    swaraxt::kOriginalFactoryPresetStart + static_cast<int>(swaraxt::kOriginalPresetCount);
 constexpr std::array<swaraxt::ExperimentalSvfSelection,
-    swaraxt::kCommunityFactoryPresetStart + swaraxt::kCommunityPresets.size()> kFactoryFilterSelections {};
+    kCommunityFactoryPresetStart + swaraxt::kCommunityPresets.size()> kFactoryFilterSelections {};
+
+const swaraxt::OriginalFactoryPreset* originalPresetAt(int program) noexcept
+{
+    if (program < swaraxt::kOriginalFactoryPresetStart || program >= kCommunityFactoryPresetStart)
+        return nullptr;
+    return &swaraxt::kOriginalPresets[static_cast<std::size_t>(
+        program - swaraxt::kOriginalFactoryPresetStart)];
+}
 
 const swaraxt::CommunityPresetRecord* communityPresetAt(int program) noexcept
 {
-    const int localIndex = program - swaraxt::kCommunityFactoryPresetStart;
-    if (localIndex < 0 || static_cast<std::size_t>(localIndex) >= swaraxt::kCommunityPresets.size())
+    if (program < kCommunityFactoryPresetStart)
         return nullptr;
-    return &swaraxt::kCommunityPresets[static_cast<std::size_t>(localIndex)];
+    const auto localIndex = static_cast<std::size_t>(program - kCommunityFactoryPresetStart);
+    if (localIndex >= swaraxt::kCommunityPresets.size())
+        return nullptr;
+    return &swaraxt::kCommunityPresets[localIndex];
 }
 
 juce::ValueTree encodeFilterSelection(const swaraxt::ExperimentalSvfSelection& selection)
@@ -457,6 +470,11 @@ void SwaraXtAudioProcessor::setCurrentProgram(int index)
     applyFactoryPreset(clamped);
 }
 
+int SwaraXtAudioProcessor::getNumPrograms()
+{
+    return kCommunityFactoryPresetStart + static_cast<int>(swaraxt::kCommunityPresets.size());
+}
+
 const juce::String SwaraXtAudioProcessor::getProgramName(int index)
 {
     static const char* nativeNames[] = {
@@ -472,7 +490,9 @@ const juce::String SwaraXtAudioProcessor::getProgramName(int index)
         "Resonant Bass",
         "Self-Osc Filter"
     };
-    if (index >= 0 && index < swaraxt::kSwaraNativeFactoryPresets)
+    if (index < 0)
+        return {};
+    if (index < swaraxt::kSwaraNativeFactoryPresets)
         return nativeNames[index];
     const int shruthiIndex = index - swaraxt::kShruthiFactoryPresetStart;
     if (shruthiIndex >= 0
@@ -481,6 +501,8 @@ const juce::String SwaraXtAudioProcessor::getProgramName(int index)
     const int userIndex = index - swaraxt::kUserFactoryPresetStart;
     if (userIndex >= 0 && userIndex < static_cast<int>(swaraxt::kUserFactoryPresetCount))
         return swaraxt::kUserFactoryPresets[static_cast<std::size_t>(userIndex)].displayName;
+    if (const auto* record = originalPresetAt(index))
+        return record->name;
     if (const auto* record = communityPresetAt(index))
         return juce::String::fromUTF8(record->name);
     return {};
@@ -545,6 +567,25 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
         if (auto* p = dynamic_cast<juce::AudioParameterFloat*>(apvts_.getParameter(id)))
             *p = value;
     };
+
+    if (const auto* record = originalPresetAt(index))
+    {
+        swaraxt::ApvtsFactoryPresets::applyParams(record->params, record->paramCount, apvts_, preserveSequence);
+        if (!preserveSequence)
+        {
+            if (record->sequenceLength > 0)
+            {
+                auto sequence = swaraxt::SequenceState::defaultSnapshot();
+                sequence.length = record->sequenceLength;
+                sequence.steps = record->sequence;
+                sequence.arpPattern = static_cast<std::uint8_t>(
+                    swaraxt::getParameterInt(apvts_, swaraxt::IDs::arpPattern));
+                sequenceState_.store(sequence, true);
+            }
+            requestEngineReset_.store(true, std::memory_order_release);
+        }
+        return;
+    }
 
     if (const auto* record = communityPresetAt(index))
     {
@@ -778,10 +819,16 @@ std::vector<SwaraXtAudioProcessor::PresetEntry> SwaraXtAudioProcessor::getPreset
     for (int index = 0; index < factoryCount; ++index)
     {
         PresetEntry entry { const_cast<SwaraXtAudioProcessor*>(this)->getProgramName(index), {}, index, true };
-        if (const auto* record = communityPresetAt(index))
+        if (const auto* original = originalPresetAt(index))
         {
-            entry.author = juce::String::fromUTF8(record->author);
-            entry.category = juce::String::fromUTF8(record->category);
+            entry.category = original->category;
+            entry.collection = "Original Collection";
+        }
+        else if (const auto* community = communityPresetAt(index))
+        {
+            entry.author = juce::String::fromUTF8(community->author);
+            entry.category = juce::String::fromUTF8(community->category);
+            entry.collection = "Community Collection";
         }
         entries.push_back(std::move(entry));
     }
@@ -1112,10 +1159,15 @@ void SwaraXtAudioProcessor::writeStateInformation(juce::MemoryBlock& destData)
     state.setProperty("currentProgram", currentProgram_, nullptr);
     state.setProperty("presetKind", currentUserPresetName_.isEmpty() ? "factory" : "user", nullptr);
     state.setProperty("presetName", currentPresetName(), nullptr);
+    state.removeProperty("originalPresetId", nullptr);
     state.removeProperty("communityPresetId", nullptr);
     if (currentUserPresetName_.isEmpty())
-        if (const auto* record = communityPresetAt(currentProgram_))
-            state.setProperty("communityPresetId", juce::String::fromUTF8(record->id), nullptr);
+    {
+        if (const auto* original = originalPresetAt(currentProgram_))
+            state.setProperty("originalPresetId", original->id, nullptr);
+        else if (const auto* community = communityPresetAt(currentProgram_))
+            state.setProperty("communityPresetId", juce::String::fromUTF8(community->id), nullptr);
+    }
     state.setProperty(kFilterQualityProperty, static_cast<int>(filterQuality()), nullptr);
     state.addChild(encodeFilterSelection(experimentalSvfSelection()), -1, nullptr);
     if (const auto existing = state.getChildWithName("SEQUENCE"); existing.isValid())
@@ -1395,24 +1447,35 @@ SwaraXtAudioProcessor::RestoreResult SwaraXtAudioProcessor::restoreState(
         // Names remap retained programs without substituting the current bank sound.
         if (tree.getProperty("presetKind") == "factory")
         {
+            const auto originalId = tree.getProperty("originalPresetId").toString();
             const auto communityId = tree.getProperty("communityPresetId").toString();
-            if (communityId.isNotEmpty())
+            if (originalId.isNotEmpty())
+            {
+                programIndex = 0;
+                for (std::size_t i = 0; i < swaraxt::kOriginalPresetCount; ++i)
+                    if (originalId == swaraxt::kOriginalPresets[i].id)
+                    {
+                        programIndex = swaraxt::kOriginalFactoryPresetStart + static_cast<int>(i);
+                        break;
+                    }
+            }
+            else if (communityId.isNotEmpty())
             {
                 programIndex = 0;
                 for (std::size_t i = 0; i < swaraxt::kCommunityPresets.size(); ++i)
                 {
                     if (communityId == swaraxt::kCommunityPresets[i].id)
                     {
-                        programIndex = swaraxt::kCommunityFactoryPresetStart + static_cast<int>(i);
+                        programIndex = kCommunityFactoryPresetStart + static_cast<int>(i);
                         break;
                     }
                 }
             }
             else
             {
-                programIndex = juce::jmin(programIndex, swaraxt::kCommunityFactoryPresetStart - 1);
+                programIndex = juce::jmin(programIndex, swaraxt::kOriginalFactoryPresetStart - 1);
                 const auto name = tree.getProperty("presetName").toString();
-                for (int program = 0; program < swaraxt::kCommunityFactoryPresetStart; ++program)
+                for (int program = 0; program < swaraxt::kOriginalFactoryPresetStart; ++program)
                     if (getProgramName(program) == name)
                     {
                         programIndex = program;

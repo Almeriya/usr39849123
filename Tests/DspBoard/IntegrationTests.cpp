@@ -1,6 +1,7 @@
 // Copyright 2026 MontroneDSP. SPDX-License-Identifier: GPL-3.0-or-later
 #include <JuceHeader.h>
 #include "Plugin/PluginProcessor.h"
+#include "Plugin/OriginalFactoryPresetData.h"
 #include "../Support/ParameterContractV2.h"
 #include <iostream>
 #include <stdexcept>
@@ -40,7 +41,8 @@ juce::MemoryBlock legacyState(SwaraXtAudioProcessor& p)
 void stateTests()
 {
     SwaraXtAudioProcessor p;p.prepareToPlay(48000,512);
-    require(p.getNumPrograms()==57,"factory count");
+    require(p.getNumPrograms()==kOriginalFactoryPresetStart
+        + static_cast<int>(kOriginalPresetCount + kCommunityPresets.size()),"factory count");
     require(get(p,IDs::filterModel)==0 && get(p,IDs::dspFxProgram)==0,"Classic Off default");
     const int count=p.getParameters().size();
     swaraxt::test::checkParameterContract(p, require);
@@ -78,7 +80,8 @@ void stateTests()
     set(restored,IDs::dspFxParam2,63);restored.prepareToPlay(48000,512);process(restored);
     require(!restored.engineForTests().boardProcessorForTests().hasValidLoop(),"recreate invalid loop");
     require(get(restored,IDs::dspFxParam1)==99,"recreated FX controls");
-    std::cout<<"State: appended parameters="<<count<<", 57 factories, legacy defaults, A/B/A, loop invalidation PASS\n";
+    std::cout<<"State: appended parameters="<<count<<", "<<p.getNumPrograms()
+             <<" factory programs, legacy defaults, A/B/A, loop invalidation PASS\n";
 }
 void controlTests()
 {
@@ -242,7 +245,8 @@ void headroomAndTailTests()
         obsoleteAdcSamples+=input.processedSamples();
     }
     require(obsoleteAdcSamples==0,"Classic FX never traverses the obsolete DSP-board ADC/filter path");
-    std::cout<<"57 factories and 14 operators finite; obsolete ADC samples="<<obsoleteAdcSamples<<'\n';
+    std::cout<<bank.getNumPrograms()<<" factory programs and 14 operators finite; obsolete ADC samples="
+             <<obsoleteAdcSamples<<'\n';
 
     for(int choice:{0,6})
     {

@@ -18,7 +18,7 @@
 #include "Plugin/CommunityFactoryPresetData.h"
 
 namespace swaraxt {
-inline constexpr int kCommunityFactoryPresetStart =
+inline constexpr int kOriginalFactoryPresetStart =
     kUserFactoryPresetStart + static_cast<int>(kUserFactoryPresetCount);
 }
 
@@ -32,6 +32,7 @@ class SwaraXtAudioProcessor : public juce::AudioProcessor,
         bool isFactory = false;
         juce::String author {};
         juce::String category {};
+        juce::String collection {};
     };
 
     explicit SwaraXtAudioProcessor(
@@ -55,11 +56,7 @@ class SwaraXtAudioProcessor : public juce::AudioProcessor,
     bool isBusesLayoutSupported(const BusesLayout& layouts) const override;
     double getTailLengthSeconds() const override;
 
-    int getNumPrograms() override
-    {
-        return swaraxt::kCommunityFactoryPresetStart
-            + static_cast<int>(swaraxt::kCommunityPresets.size());
-    }
+    int getNumPrograms() override;
     int getCurrentProgram() override;
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;

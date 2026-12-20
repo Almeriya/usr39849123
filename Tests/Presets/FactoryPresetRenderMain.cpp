@@ -2,12 +2,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "Plugin/PluginProcessor.h"
+#include "Plugin/OriginalFactoryPresetData.h"
 #include "Ui/SwaraXtLookAndFeel.h"
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
 
 namespace {
 
@@ -18,6 +22,7 @@ struct Phrase {
     int note;
     juce::uint8 velocity;
     int hold;
+    bool chord = false;
 };
 
 struct Metrics {
@@ -61,7 +66,7 @@ struct Metrics {
     }
 };
 
-bool render(int program, const Phrase& phrase, bool communityOnly)
+Metrics render(int program, const Phrase& phrase, juce::AudioFormatWriter* writer = nullptr)
 {
     SwaraXtAudioProcessor processor;
     processor.setFilterQuality(swaraxt::FilterQuality::normal);
@@ -69,7 +74,7 @@ bool render(int program, const Phrase& phrase, bool communityOnly)
     if (!processor.loadPresetEntry({ {}, {}, program, true }, error))
     {
         std::fprintf(stderr, "%s\n", error.toRawUTF8());
-        return false;
+        throw std::runtime_error(error.toStdString());
     }
     processor.prepareToPlay(kRate, kBlock);
     juce::AudioBuffer<float> audio(2, kBlock);
@@ -89,11 +94,23 @@ bool render(int program, const Phrase& phrase, bool communityOnly)
         add(phrase.hold, juce::MidiMessage::noteOff(1, phrase.note));
         add(retrigger, juce::MidiMessage::noteOn(1, phrase.note, phrase.velocity));
         add(release, juce::MidiMessage::noteOff(1, phrase.note));
+        if (phrase.chord)
+        {
+            for (const int interval : {3, 7})
+            {
+                add(31, juce::MidiMessage::noteOn(1, phrase.note + interval, phrase.velocity));
+                add(phrase.hold, juce::MidiMessage::noteOff(1, phrase.note + interval));
+                add(retrigger, juce::MidiMessage::noteOn(1, phrase.note + interval, phrase.velocity));
+                add(release, juce::MidiMessage::noteOff(1, phrase.note + interval));
+            }
+        }
         const auto before = std::chrono::steady_clock::now();
         processor.processBlock(audio, midi);
         const auto elapsed = std::chrono::steady_clock::now() - before;
         metrics.maxCallbackUs = std::max(metrics.maxCallbackUs,
             std::chrono::duration<double, std::micro>(elapsed).count());
+        if (writer != nullptr && !writer->writeFromAudioSampleBuffer(audio, 0, kBlock))
+            throw std::runtime_error("could not write demo audio");
         for (int sample = 0; sample < kBlock; ++sample)
             for (int channel = 0; channel < audio.getNumChannels(); ++channel)
                 metrics.add(audio.getSample(channel, sample), start + sample, phrase.hold, retrigger, release);
@@ -105,7 +122,101 @@ bool render(int program, const Phrase& phrase, bool communityOnly)
                 metrics.peak, metrics.sum / metrics.samples, std::sqrt(metrics.energy / metrics.samples),
                 metrics.firstEnergy, metrics.retriggerEnergy, metrics.releaseEnergy, metrics.maxCallbackUs);
     processor.releaseResources();
-    return metrics.invalid == 0 && (!communityOnly || (metrics.clipped == 0 && metrics.peak > 1.0e-5));
+    return metrics;
+}
+
+bool hasOriginalMenu(juce::Component& component)
+{
+    if (auto* combo = dynamic_cast<juce::ComboBox*>(&component))
+    {
+        for (juce::PopupMenu::MenuItemIterator items(*combo->getRootMenu(), true); items.next();)
+            if (items.getItem().text == "Original Collection" && items.getItem().subMenu != nullptr)
+                return true;
+    }
+    for (auto* child : component.getChildren())
+        if (hasOriginalMenu(*child)) return true;
+    return false;
+}
+
+void checkOriginalRecall()
+{
+    SwaraXtAudioProcessor source;
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> editor(source.createEditor());
+        if (!hasOriginalMenu(*editor))
+            throw std::runtime_error("Original Collection missing from the preset menu");
+    }
+    SwaraXtAudioProcessor restored;
+    const auto entries = source.getPresetEntries();
+    for (std::size_t i = 0; i < swaraxt::kOriginalPresetCount; ++i)
+    {
+        const auto& record = swaraxt::kOriginalPresets[i];
+        const int program = swaraxt::kOriginalFactoryPresetStart + static_cast<int>(i);
+        const auto& entry = entries.at(static_cast<std::size_t>(program));
+        const auto failure = [&record](const char* reason) {
+            throw std::runtime_error(std::string(record.name) + ": " + reason);
+        };
+        juce::String error;
+        if (entry.name != record.name || entry.category != record.category
+            || entry.collection != "Original Collection" || !source.loadPresetEntry(entry, error))
+            failure("catalog or preset load mismatch");
+
+        juce::MemoryBlock state;
+        source.getStateInformation(state);
+        restored.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        if (restored.getCurrentProgram() != program
+            || !restored.sequenceState().toValueTree().isEquivalentTo(source.sequenceState().toValueTree()))
+            failure("state recall mismatch");
+        for (std::size_t j = 0; j < record.paramCount; ++j)
+        {
+            const auto param = record.params[j];
+            const auto* expected = source.getApvts().getRawParameterValue(param.id);
+            const auto* actual = restored.getApvts().getRawParameterValue(param.id);
+            if (expected == nullptr || actual == nullptr
+                || std::abs(expected->load() - param.value) > std::max(0.002, std::abs(param.value) * .00002)
+                || std::abs(expected->load() - actual->load()) > .002f)
+                failure(param.id);
+        }
+    }
+    std::fprintf(stderr, "Original Collection browser and %zu state round trips passed.\n",
+                 swaraxt::kOriginalPresetCount);
+}
+
+bool renderDemos(const juce::File& dir)
+{
+    if (dir.createDirectory().failed())
+        throw std::runtime_error("could not create demo directory");
+    constexpr std::array<const char*, 10> picks {
+        "Copper Coil Punch", "Mercury Ribbon Vibrato", "Paper Relay Broken",
+        "Quartz Lattice Pendulum", "Tectonic Glass Overtones", "Frosted Sundial Shimmer",
+        "Nickel Chimes Bell", "Rubble Snare Tail", "Spectral Knot Alternation", "Comet Wake Approach"
+    };
+    bool passed = true;
+    for (const auto* name : picks)
+    {
+        const auto* record = std::find_if(std::begin(swaraxt::kOriginalPresets),
+                                          std::end(swaraxt::kOriginalPresets), [name](const auto& preset) {
+            return std::strcmp(preset.name, name) == 0;
+        });
+        if (record == std::end(swaraxt::kOriginalPresets))
+            throw std::runtime_error(std::string("missing demo preset ") + name);
+        const auto file = dir.getChildFile(juce::String(name) + ".wav");
+        if (file.exists())
+            throw std::runtime_error("choose an empty demo directory");
+        juce::WavAudioFormat format;
+        std::unique_ptr<juce::OutputStream> stream(file.createOutputStream());
+        auto writer = format.createWriterFor(stream, juce::AudioFormatWriterOptions()
+            .withSampleRate(kRate).withNumChannels(2).withBitsPerSample(24));
+        if (writer == nullptr)
+            throw std::runtime_error("could not open demo audio");
+        const juce::String category(record->category);
+        const bool chord = category == "Arpeggios" || category == "Pads and Duo sounds";
+        const int note = category == "Bass" || category == "Percussion" ? 48 : 60;
+        const auto metrics = render(swaraxt::kOriginalFactoryPresetStart + static_cast<int>(
+            record - std::begin(swaraxt::kOriginalPresets)), {note, 99, kRate * 2, chord}, writer.get());
+        passed = metrics.invalid == 0 && metrics.clipped == 0 && metrics.peak > .0001 && passed;
+    }
+    return passed;
 }
 
 bool checkFonts()
@@ -119,29 +230,69 @@ bool checkFonts()
 
 }  // namespace
 
-int main(int argc, char** argv)
+int main(int argc, char** argv) try
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     if (argc == 2 && std::strcmp(argv[1], "--fonts") == 0)
         return checkFonts() ? 0 : 1;
-    const bool communityOnly = argc == 2 && std::strcmp(argv[1], "--community") == 0;
-    if (argc != 1 && !communityOnly)
+    if (argc == 2 && std::strcmp(argv[1], "--recall-original") == 0)
     {
-        std::fprintf(stderr, "Usage: %s [--community | --fonts]\n", argv[0]);
+        checkOriginalRecall();
+        return 0;
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--demos") == 0)
+        return renderDemos(juce::File(juce::String(argv[2]))) ? 0 : 1;
+    const bool communityOnly = argc == 2 && std::strcmp(argv[1], "--community") == 0;
+    const bool originalOnly = argc == 2 && std::strcmp(argv[1], "--original") == 0;
+    if (argc != 1 && !communityOnly && !originalOnly)
+    {
+        std::fprintf(stderr, "Usage: %s [--community | --original | --recall-original | --fonts | --demos DIR]\n",
+                     argv[0]);
         return 2;
     }
+    if (originalOnly)
+        checkOriginalRecall();
     SwaraXtAudioProcessor catalog;
-    const int legacyCount = swaraxt::kUserFactoryPresetStart + static_cast<int>(swaraxt::kUserFactoryPresetCount);
-    const int start = communityOnly ? legacyCount : 0;
-    const int end = communityOnly ? catalog.getNumPrograms() : legacyCount;
+    const int legacyCount = swaraxt::kOriginalFactoryPresetStart;
+    const int originalEnd = legacyCount + static_cast<int>(swaraxt::kOriginalPresetCount);
+    const int start = communityOnly ? originalEnd : (originalOnly ? legacyCount : 0);
+    const int end = communityOnly ? catalog.getNumPrograms() : (originalOnly ? originalEnd : legacyCount);
     if (start == end)
         std::fprintf(stderr, "No community presets available to render.\n");
     std::puts("program\tname\tnote\tvelocity\thold_samples\tpcm_samples\tpcm_fnv1a64\tinvalid\tclipped\tpeak\tdc\trms\tfirst_energy\tretrigger_energy\trelease_energy\tmax_callback_us");
     bool passed = true;
     for (int program = start; program < end; ++program)
+    {
+        if (originalOnly)
+        {
+            const juce::String category(swaraxt::kOriginalPresets[program - legacyCount].category);
+            const bool chord = category == "Arpeggios" || category == "Pads and Duo sounds";
+            bool audible = false;
+            for (const auto& phrase : {Phrase{42, 64, kRate * 3 / 10},
+                                      Phrase{60, 94, kRate * 9 / 10, chord},
+                                      Phrase{78, 118, kRate * 11 / 10}})
+            {
+                const auto metrics = render(program, phrase);
+                passed = metrics.invalid == 0 && metrics.clipped == 0
+                    && std::abs(metrics.sum / metrics.samples) < .05 && passed;
+                audible |= metrics.peak > .0001;
+            }
+            passed = audible && passed;
+            continue;
+        }
         for (const auto& phrase : {Phrase{36, 52, kRate / 8}, Phrase{60, 91, kRate / 2},
                                   Phrase{84, 120, kRate}, Phrase{0, 1, kRate / 8},
                                   Phrase{127, 127, kRate / 8}})
-            passed = render(program, phrase, communityOnly) && passed;
+        {
+            const auto metrics = render(program, phrase);
+            passed = passed && metrics.invalid == 0 &&
+                (!communityOnly || (metrics.clipped == 0 && metrics.peak > 1.0e-5));
+        }
+    }
     return passed && start != end ? 0 : 1;
+}
+catch (const std::exception& error)
+{
+    std::fprintf(stderr, "%s\n", error.what());
+    return 1;
 }

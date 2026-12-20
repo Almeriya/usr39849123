@@ -687,18 +687,26 @@ void SwaraXtAudioProcessorEditor::refreshPresetList()
     presetSelector_.clear(juce::dontSendNotification);
     presetSelector_.addSectionHeading("FACTORY");
     std::vector<std::pair<juce::String, juce::PopupMenu>> categories;
-    const auto appendCommunityMenu = [&] {
-        juce::PopupMenu community;
+    juce::String collection;
+    const auto appendCollectionMenu = [&] {
+        if (categories.empty())
+            return;
+        juce::PopupMenu menu;
         for (auto& category : categories)
-            community.addSubMenu(category.first, std::move(category.second));
-        presetSelector_.getRootMenu()->addSubMenu("Community Collection", std::move(community));
+            menu.addSubMenu(category.first, std::move(category.second));
+        presetSelector_.getRootMenu()->addSubMenu(collection, std::move(menu));
         categories.clear();
     };
     bool hasUserHeading = false;
     for (size_t index = 0; index < presetEntries_.size(); ++index)
     {
         const auto& entry = presetEntries_[index];
-        if (entry.category.isNotEmpty())
+        if (entry.collection != collection)
+        {
+            appendCollectionMenu();
+            collection = entry.collection;
+        }
+        if (collection.isNotEmpty())
         {
             auto category = std::find_if(categories.begin(), categories.end(), [&](const auto& item) {
                 return item.first == entry.category;
@@ -708,8 +716,6 @@ void SwaraXtAudioProcessorEditor::refreshPresetList()
             category->second.addItem(static_cast<int>(index) + 1, presetMenuLabel(entry));
             continue;
         }
-        if (!categories.empty())
-            appendCommunityMenu();
         if (!entry.isFactory && !hasUserHeading)
         {
             hasUserHeading = true;
@@ -718,8 +724,7 @@ void SwaraXtAudioProcessorEditor::refreshPresetList()
         }
         presetSelector_.addItem(entry.name, static_cast<int>(index) + 1);
     }
-    if (!categories.empty())
-        appendCommunityMenu();
+    appendCollectionMenu();
     juce::Component::SafePointer<SwaraXtAudioProcessorEditor> safeThis(this);
     for (juce::PopupMenu::MenuItemIterator it(*presetSelector_.getRootMenu(), true); it.next();)
     {

@@ -100,10 +100,14 @@ void oldPrograms() {
         xml->setAttribute("currentProgram", 9000); xml->setAttribute("presetName", "Deleted factory preset");
         juce::AudioProcessor::copyXmlToBinary(*xml, legacy);
         p.setStateInformation(legacy.getData(), static_cast<int>(legacy.getSize())); render(p, host, 1);
-        check(p.getCurrentProgram() >= 0 && p.getCurrentProgram() < 57, "obsolete/out-of-range session index is safe");
+        check(p.getCurrentProgram() >= 0 && p.getCurrentProgram() < swaraxt::kOriginalFactoryPresetStart,
+              "obsolete session index stays in the legacy bank");
     }
     check(p.getProgramName(50) == "lazrBird", "canonical factory boundary unchanged");
-    check(p.getProgramName(-1).isEmpty() && p.getProgramName(57).isEmpty(), "bank boundaries safe");
+    check(p.getProgramName(swaraxt::kOriginalFactoryPresetStart).isNotEmpty(),
+          "original bank follows the retained programs");
+    check(p.getProgramName(-1).isEmpty() && p.getProgramName(p.getNumPrograms()).isEmpty(),
+          "bank boundaries safe");
 }
 }
 int main() { juce::ScopedJuceInitialiser_GUI gui; zeroPitch(); transitions(); oldPrograms();
