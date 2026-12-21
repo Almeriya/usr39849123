@@ -498,7 +498,10 @@ void testJuce9ParameterMetadataCompatibility()
                 const bool boardId = id == swaraxt::IDs::filterModel || id == swaraxt::IDs::dspFxProgram
                     || id == swaraxt::IDs::dspFxParam1 || id == swaraxt::IDs::dspFxParam2
                     || id == swaraxt::IDs::dspBoardRouting;
-                const int expectedVersion = id == "synthesis.hd" ? 3 : (boardId ? 2 : 1);
+                const bool desktopFx = id == "fx.renderer" || id == "fx.delayMode"
+                    || id == "clouds.on" || id == "clouds.mix"
+                    || id == "clouds.decay" || id == "clouds.damp";
+                const int expectedVersion = desktopFx ? 4 : id == "synthesis.hd" ? 3 : (boardId ? 2 : 1);
                 expect(parameter->getVersionHint() == expectedVersion,
                        "retained parameter version hints are independent of removed indices");
                 parameterIds.insert(id.toStdString());
