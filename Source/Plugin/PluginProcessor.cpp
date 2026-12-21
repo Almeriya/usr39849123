@@ -506,6 +506,11 @@ juce::AudioProcessorEditor* SwaraXtAudioProcessor::createEditor()
 double SwaraXtAudioProcessor::getTailLengthSeconds() const
 {
     const auto controls = parameterCache_.boardControls();
+    // Modulated feedback can sustain well beyond a static decay estimate.
+    if (swaraxt::ParameterCache::loadInt(parameterCache_.cloudsOn)
+        || (swaraxt::ParameterCache::loadInt(parameterCache_.fxRenderer)
+            && controls.effect != swaraxt::board::Effect::off))
+        return std::numeric_limits<double>::infinity();
     return swaraxt::SwaraXtEngine::kOutputLatencyNativeSamples / swaraxt::SwaraXtEngine::kInternalSampleRate
         + std::max(swaraxt::board::BoardProcessor::tailSeconds(controls), engine_.boardTailSeconds());
 }
@@ -612,17 +617,20 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
     // Start from APVTS defaults while retaining the selected renderer.
     const bool hdSelected = swaraxt::getParameterValue(apvts_, swaraxt::IDs::synthesisHd) >= 0.5f;
     const bool preserveSequence = sequenceLocked();
+    const bool preserveFx = fxLocked();
     // Do not publish transient preset values for the protected subsystem.
     if (!preserveSequence) sequenceState_.resetToDefault();
     for (auto* param : getParameters())
     {
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param))
             if (ranged->paramID != swaraxt::IDs::synthesisHd
+                && (!preserveFx || !swaraxt::isFxParameter(ranged->paramID))
                 && (!preserveSequence || !swaraxt::isSequenceParameter(ranged->paramID)))
                 ranged->setValueNotifyingHost(ranged->getDefaultValue());
     }
 
-    auto setInt = [this, preserveSequence](const char* id, int value) {
+    auto setInt = [this, preserveSequence, preserveFx](const char* id, int value) {
+        if (preserveFx && swaraxt::isFxParameter(id)) return;
         if (preserveSequence && swaraxt::isSequenceParameter(id)) return;
         if (auto* p = dynamic_cast<juce::AudioParameterInt*>(apvts_.getParameter(id)))
             *p = value;
@@ -634,7 +642,7 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
 
     if (const auto* record = originalPresetAt(index))
     {
-        swaraxt::ApvtsFactoryPresets::applyParams(record->params, record->paramCount, apvts_, preserveSequence);
+        swaraxt::ApvtsFactoryPresets::applyParams(record->params, record->paramCount, apvts_, preserveSequence, preserveFx);
         if (!preserveSequence)
         {
             if (record->sequenceLength > 0)
@@ -696,7 +704,7 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
     {
         const int userIndex = index - swaraxt::kUserFactoryPresetStart;
         const auto& record = swaraxt::kUserFactoryPresets[static_cast<std::size_t>(userIndex)];
-        swaraxt::ApvtsFactoryPresets::applyParams(record.params, record.paramCount, apvts_, preserveSequence);
+        swaraxt::ApvtsFactoryPresets::applyParams(record.params, record.paramCount, apvts_, preserveSequence, preserveFx);
         if (!preserveSequence) requestEngineReset_.store(true, std::memory_order_release);
         return;
     }
@@ -1078,6 +1086,7 @@ bool SwaraXtAudioProcessor::saveUserPreset(const juce::String& name,
         xml->setAttribute("presetName", cleanName);
         xml->removeAttribute(kFilterQualityProperty);
         xml->removeAttribute("sequenceLocked");
+        xml->removeAttribute("fxLocked");
         xml->removeAttribute("randomNoteLower");
         xml->removeAttribute("randomNoteUpper");
         copyXmlToBinary(*xml, data);
@@ -1222,6 +1231,7 @@ void SwaraXtAudioProcessor::writeStateInformation(juce::MemoryBlock& destData)
     canonicaliseLegacyModes(state);
     state.setProperty("stateVersion", kStateVersion, nullptr);
     state.setProperty("sequenceLocked", sequenceLocked(), nullptr);
+    state.setProperty("fxLocked", fxLocked(), nullptr);
     const auto range = randomNoteRange();
     state.setProperty("randomNoteLower", range.lower, nullptr);
     state.setProperty("randomNoteUpper", range.upper, nullptr);
@@ -1377,6 +1387,41 @@ SwaraXtAudioProcessor::RestoreResult SwaraXtAudioProcessor::restoreState(
                 ? swaraxt::getParameterValue(apvts_, swaraxt::IDs::synthesisHd) : 0.0f, nullptr);
             tree.addChild(renderer, -1, nullptr);
         }
+        // Validate on the unpublished tree. Lock belongs to the project,
+        // never to an incoming sound. Absence means the parameter default.
+        const auto lockValue = tree.getProperty("fxLocked", 0).toString().trim();
+        if (!fromPreset && lockValue != "0" && lockValue != "1")
+            return reject(RestoreResult::invalid, "Invalid FX lock.");
+        const bool lockFx = fromPreset ? fxLocked() : lockValue == "1";
+        for (const auto* id : swaraxt::fxParameterIds)
+        {
+            auto* parameter = apvts_.getParameter(id);
+            juce::ValueTree record;
+            for (const auto& child : tree)
+            {
+                if (child.getProperty("id") != id) continue;
+                if (record.isValid() || !child.hasType("PARAM"))
+                    return reject(RestoreResult::invalid, "Duplicate or malformed FX record.");
+                record = child;
+                const auto text = record.getProperty("value").toString().trim();
+                const auto integral = text.upToFirstOccurrenceOf(".", false, false);
+                const auto fraction = text.fromFirstOccurrenceOf(".", false, false);
+                if (integral.isEmpty() || integral.length() > 3 || !integral.containsOnly("0123456789")
+                    || (text.containsChar('.') && (fraction.isEmpty() || !fraction.containsOnly("0")))
+                    || integral.getIntValue() > static_cast<int>(parameter->getNormalisableRange().end))
+                    return reject(RestoreResult::invalid, "Invalid FX parameter value.");
+            }
+            if (!record.isValid())
+            {
+                record = juce::ValueTree("PARAM");
+                record.setProperty("id", id, nullptr);
+                record.setProperty("value", stateDefaultValue(*parameter), nullptr);
+                tree.addChild(record, -1, nullptr);
+            }
+            if (fromPreset && lockFx)
+                record.setProperty("value", swaraxt::getParameterInt(apvts_, id), nullptr);
+        }
+        tree.setProperty("fxLocked", lockFx, nullptr);
         const bool preserveSequence = fromPreset && sequenceLocked();
         if (preserveSequence)
         {
@@ -1406,8 +1451,7 @@ SwaraXtAudioProcessor::RestoreResult SwaraXtAudioProcessor::restoreState(
         tree.setProperty("sequenceLocked", locked, nullptr);
         // JUCE defaults absent ordinary parameter children during replacement.
         // Legacy states must not inherit an active Board/FX configuration.
-        for (const auto* id : { swaraxt::IDs::filterModel, swaraxt::IDs::dspFxProgram,
-                               swaraxt::IDs::dspFxParam1, swaraxt::IDs::dspFxParam2,
+        for (const auto* id : { swaraxt::IDs::filterModel,
                                swaraxt::IDs::dspBoardRouting, swaraxt::IDs::postMixer,
                                swaraxt::IDs::inputConditioning, swaraxt::IDs::midiInputTuning })
         {
@@ -1602,6 +1646,7 @@ SwaraXtAudioProcessor::RestoreResult SwaraXtAudioProcessor::restoreState(
         if (!fromPreset)
         {
             setSequenceLocked(locked);
+            setFxLocked(lockFx);
             setRandomNoteRange(range);
             setFilterQuality(quality);
         }

@@ -3,6 +3,7 @@
 
 #pragma once
 #include "MidiOutputCapacity.h"
+#include "DesktopFx.h"
 
 #include <array>
 #include <atomic>
@@ -627,6 +628,11 @@ class SwaraXtEngine {
     int manualSwitchRemaining_ = 0;
     static constexpr int kManualSwitchFadeSamples = 157;
     static constexpr int kManualSwitchPreparationSamples = 512;
+    DesktopFx desktopFx_;
+    DesktopFx::Route activeFx_, requestedFx_;
+    bool cloudsEnabled_ = false;
+    int cloudsMix_ = 54, cloudsDecay_ = 104, cloudsDamp_ = 75;
+    void configureClouds() noexcept;
     board::BoardProcessor boardProcessor_;
     // Native-rate v03 post-DAC coloration. Runs only while a DSP effect is active.
     board::BoardPostDacFilter postDacFilter_;

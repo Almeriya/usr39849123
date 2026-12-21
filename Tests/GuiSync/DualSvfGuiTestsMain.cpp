@@ -74,13 +74,35 @@ void expectPresetSelectorMatches(SwaraXtAudioProcessor& processor, juce::ComboBo
     expect(preset.getNumItems() == static_cast<int>(entries.size()),
            "preset selector item count matches processor preset entries");
     expect(preset.getNumItems() >= factory, "preset selector lists every factory program");
-    for (size_t index = 0; index < entries.size(); ++index)
+    // P01 (e86e394) groups the 57 Legacy entries by category, retaining
+    // one-based host IDs. Pin the displayed order independently of the live
+    // layout. Original Collection and user entries still follow entry order.
+    static constexpr int legacyMenuIds[] {
+        1, 10, 12, 15, 16, 18, 23, 24, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 52, 53, 55,
+        2, 3, 13, 14, 37, 40, 41, 43, 44, 46,
+        4, 5, 26, 45, 48, 6, 7, 11, 25, 47, 49, 50, 8, 22, 9,
+        17, 19, 20, 21, 38, 39, 56, 42, 51, 54, 57
+    };
+    static_assert(std::size(legacyMenuIds) == 57);
+    expect(factory >= 57, "historical factory slots retained");
+    for (size_t position = 0; position < entries.size(); ++position)
     {
-        const int itemId = static_cast<int>(index) + 1;
-        expect(preset.getItemText(static_cast<int>(index)) == entries[index].name,
-               "preset selector text matches processor preset entry");
-        expect(preset.getItemId(static_cast<int>(index)) == itemId,
-               "preset selector IDs are 1-based entry indices");
+        const int itemId = position < std::size(legacyMenuIds)
+            ? legacyMenuIds[position] : static_cast<int>(position) + 1;
+        const auto index = static_cast<size_t>(itemId - 1);
+        expect(preset.getItemId(static_cast<int>(position)) == itemId,
+               "preset selector retains the category-ordered program IDs");
+        if (index >= entries.size())
+        {
+            expect(false, "expected menu slot has a processor entry");
+            continue;
+        }
+        const auto& entry = entries[index];
+        expect(preset.getItemText(static_cast<int>(position)) == entry.name,
+               "preset selector text matches processor entry by ID");
+        expect(entry.isFactory ? entry.factoryIndex == itemId - 1 && itemId <= factory
+                               : itemId > factory,
+               "menu preserves host program positions and user boundary");
     }
     if (! entries.empty())
     {
