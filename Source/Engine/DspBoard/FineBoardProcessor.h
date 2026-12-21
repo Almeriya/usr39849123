@@ -3,10 +3,13 @@
 #pragma once
 #include "FineBoardResponse.h"
 #include "FineMemory.h"
+#include "HdDelay.h"
 
 namespace swaraxt::board {
 class FineBoardProcessor {
     FineMemory memory;
+    HdDelay delay;
+    bool hd{};
     FineBoardResponse response;
     BoardControl control{};
     DelaySetting grid{};
@@ -45,10 +48,13 @@ public:
         window = 2 * static_cast<unsigned>(std::round(512 / ratio));
         memory.prepare(std::max(1280u, window + 4));
         response.prepare(rate);
+        delay.prepare(rate);
         reset();
     }
     void reset() noexcept {
         memory.reset();
+        delay.reset();
+        hd = false;
         response.reset();
         control = {};
         grid = {};
@@ -68,11 +74,17 @@ public:
         input = 0;
         clock = 0;
     }
-    void configure(BoardControl c) noexcept {
+    void configure(BoardControl c, bool highDefinition = true) noexcept {
         using namespace resources;
-        if (c.effect != control.effect)
+        bool useHd = ordinaryDelay(c.effect) && highDefinition;
+        if (c.effect != control.effect || useHd != hd)
             reset();
         control = c;
+        hd = useHd;
+        if (hd) {
+            delay.configure(c);
+            return;
+        }
         const auto p = c.effect;
         const auto x = c.cv1;
         if (p == Effect::combPositive || p == Effect::combNegative)
@@ -112,6 +124,8 @@ public:
         using namespace resources;
         auto p = control.effect;
         float y = control.cv2 / 256.f;
+        if (hd)
+            return delay.process(v);
         switch (p) {
         case Effect::off:
             return v;
