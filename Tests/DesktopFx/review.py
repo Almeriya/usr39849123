@@ -86,7 +86,6 @@ for i,name in enumerate(programs):
     for tag,label in [('legacy','B Candidate' if i==0 else 'A Legacy'), ('fine','C Fine' if i==0 else 'B Fine')]:
         hd = ' HD' if tag=='fine' and i in (6,7,8,11,12,13,14) else ''
         export(here/f'{tag}-{i}.f32',f'Board/{i:02} {name} - {label}{hd}')
-export(here/'fine-legacy.f32','Board/07 Delay FB - C Fine Legacy')
 for tag,label in [('dry-long','01 Dry'),('clouds','02 Clouds'),('combined','03 HD Dub and Clouds'),
                   ('rapid','04 Rapid sync and Clouds'),('sequence-dry','05 Sequence dry'),
                   ('sequence-space','06 Sequence Space')]:
@@ -112,7 +111,7 @@ fig, ax = plt.subplots(figsize=(11,6))
 with open('performance.tsv','w') as f:
     print('case','window','blocks','mean_us','p95_us','p99_us','max_us','misses',sep='\t',file=f)
     for traces,label in [(frozen,'P01'),(candidate,'FX01')]:
-        for tag in ['idle','legacy-0','legacy-7','fine-1','fine-legacy','fine-7','clouds','combined','rapid']:
+        for tag in ['idle','legacy-0','legacy-7','fine-1','fine-7','clouds','combined','rapid']:
             if tag not in traces:
                 continue
             raw = traces[tag]

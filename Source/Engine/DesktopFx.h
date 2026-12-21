@@ -19,9 +19,9 @@ class DesktopFx {
 
 public:
     struct Route {
-        bool fine{}, hd{}, post{};
+        bool fine{}, post{};
         bool operator!=(Route other) const noexcept {
-            return fine != other.fine || hd != other.hd || post != other.post;
+            return fine != other.fine || post != other.post;
         }
     };
     void prepare(double rate) {
@@ -77,7 +77,7 @@ public:
     void reverb(bool on, int mix, int decay, int damp) noexcept {
         clouds.configure(on, mix, decay, damp);
     }
-    void control(board::BoardControl c, bool hd) noexcept { board.configure(c, hd); }
+    void control(board::BoardControl c) noexcept { board.configure(c); }
     StereoFrame process(float input, bool fine) noexcept {
         if (remaining > 0) {
             gain += delta;

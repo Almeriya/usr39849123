@@ -27,7 +27,6 @@ void timing(const std::string& tag, int program, bool fine, bool clouds, bool hi
     set(p, IDs::dspFxParam1, stress ? 127.f : 110.f);
     set(p, IDs::dspFxParam2, stress ? 63.f : 42.f);
     set(p, IDs::fxRenderer, fine ? 1.f : 0.f);
-    set(p, IDs::delayMode, tag == "textured" ? 0.f : 1.f);
     set(p, IDs::cloudsOn, clouds ? 1.f : 0.f);
     if (stress) {
         set(p, IDs::cloudsDecay, 127);
@@ -109,7 +108,6 @@ int benchmark() {
     timing("dry", 0, false, false);
     timing("legacy", 7, false, false);
     timing("fine", 1, true, false);
-    timing("textured", 7, true, false);
     timing("hd", 7, true, false);
     timing("clouds", 0, false, true);
     timing("combined", 8, true, true);
