@@ -664,7 +664,7 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
         shruthi::Patch patch {};
         if (swaraxt::ShruthiFactoryPresets::decodePatch(record->patch.data(), record->patch.size(), patch))
         {
-            swaraxt::ShruthiFactoryPresets::applyPatchToApvts(patch, apvts_, preserveSequence, preserveFx);
+            swaraxt::ShruthiFactoryPresets::applyPatchToApvts(patch, apvts_, preserveSequence);
             auto sequence = swaraxt::SequenceState::defaultSnapshot();
             if (record->patch[91] == '%')
             {
@@ -716,7 +716,7 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
         shruthi::Patch patch {};
         if (swaraxt::ShruthiFactoryPresets::decodePatch(record.bytes.data(),
                                                         record.bytes.size(), patch))
-            swaraxt::ShruthiFactoryPresets::applyPatchToApvts(patch, apvts_, preserveSequence, preserveFx);
+            swaraxt::ShruthiFactoryPresets::applyPatchToApvts(patch, apvts_, preserveSequence);
         if (!preserveSequence) requestEngineReset_.store(true, std::memory_order_release);
         return;
     }
