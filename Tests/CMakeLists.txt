@@ -349,11 +349,20 @@ function(swaraxt_add_plugin_console_test target)
     endif()
 endfunction()
 
+foreach(effect IN ITEMS Delay Clouds Transitions)
+    add_executable(SwaraXTDesktop${effect}Tests DesktopFx/${effect}.cpp
+        "${CMAKE_SOURCE_DIR}/Source/Engine/DspBoard/BoardResources.cpp")
+    target_include_directories(SwaraXTDesktop${effect}Tests PRIVATE "${CMAKE_SOURCE_DIR}/Source")
+    swaraxt_enable_warnings(SwaraXTDesktop${effect}Tests)
+    add_test(NAME SwaraXTDesktop${effect}Tests COMMAND SwaraXTDesktop${effect}Tests)
+endforeach()
+
 swaraxt_add_plugin_console_test(SwaraXTHdSynthesisTests Synthesis/HdSynthesisTestsMain.cpp)
 target_compile_definitions(SwaraXTHdSynthesisTests PRIVATE SWARAXT_ENABLE_SHRUTHI_DEBUG_TAPS=1 SWARAXT_ENABLE_IDLE_CPU_TESTS=1)
 
 # Full live-engine regression (real processor + MIDI + filter + SRC).
 swaraxt_add_plugin_console_test(SwaraXTLiveEngineTests LiveEngine/LiveEngineTestsMain.cpp)
+swaraxt_add_plugin_console_test(SwaraXTDesktopFxTests DesktopFx/Integration.cpp)
 
 swaraxt_add_plugin_console_test(SwaraXTIdleCpuTests IdleCpu/IdleCpuTestsMain.cpp)
 target_compile_definitions(SwaraXTIdleCpuTests PRIVATE SWARAXT_ENABLE_IDLE_CPU_TESTS=1)
@@ -962,3 +971,12 @@ endif()
 if(APPLE)
     add_subdirectory(Apple)
 endif()
+
+# Explicit output-producing corpus, run only in a dedicated capture directory.
+add_executable(SwaraXTDesktopFxCapture EXCLUDE_FROM_ALL DesktopFx/Capture.cpp)
+target_include_directories(SwaraXTDesktopFxCapture PRIVATE
+    "$<TARGET_PROPERTY:SwaraXT,JUCE_GENERATED_SOURCES_DIRECTORY>"
+    "${SWARAXT_JUCE_DIR}/modules")
+target_compile_definitions(SwaraXTDesktopFxCapture PRIVATE JUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1)
+target_link_libraries(SwaraXTDesktopFxCapture PRIVATE SwaraXT SwaraXTFonts)
+swaraxt_configure_shruthi_target(SwaraXTDesktopFxCapture)

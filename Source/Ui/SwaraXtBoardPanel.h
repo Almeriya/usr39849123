@@ -21,7 +21,7 @@ private:
     void refreshContext();
     bool space_ = false;
     SvfSegments renderer_ { "Board renderer", { "LEGACY", "FINE" } };
-    SvfSegments delay_ { "Delay mode", { "OLD DLY", "HD DLY" } };
+    SvfSegments delay_ { "Delay mode", { "LEG DLY", "HD DLY" } };
     juce::TextButton on_ { "OFF" };
     SwaraXtKnob mix_ { "MIX" }, decay_ { "DECAY" }, damp_ { "DAMP" };
     SwaraXtSelector fx_ { "FX", {} };
