@@ -629,7 +629,7 @@ void SwaraXtAudioProcessor::applyFactoryPreset(int index)
                 ranged->setValueNotifyingHost(ranged->getDefaultValue());
     }
 
-    auto setInt = [this, preserveSequence](const char* id, int value) {
+    auto setInt = [this, preserveSequence, preserveFx](const char* id, int value) {
         if (preserveFx && swaraxt::isFxParameter(id)) return;
         if (preserveSequence && swaraxt::isSequenceParameter(id)) return;
         if (auto* p = dynamic_cast<juce::AudioParameterInt*>(apvts_.getParameter(id)))
