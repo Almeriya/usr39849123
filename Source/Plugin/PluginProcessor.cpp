@@ -101,6 +101,70 @@ constexpr std::array<const char*, 7> kFilterSelectionFields {
 };
 constexpr std::array<int, 7> kFilterSelectionMaxima { 1, 2, 2, 2, 2, 127, 63 };
 
+// Browser metadata in host program order: native, Shruthi, then APVTS factory presets.
+constexpr std::array kLegacyFactoryPresetCategories {
+    "Bass",                      // Saw Bass
+    "Leads",                     // Pulse Lead
+    "Leads",                     // Wavetable Tone
+    "FM and metallic textures",  // CZ Metallic
+    "FM and metallic textures",  // FM Bell
+    "Experimental",              // Vowel Formant
+    "Experimental",              // 8-Bit Land
+    "Percussion",                // Noise Perc
+    "Sequences",                 // Sequenced Motion
+    "Bass",                      // Resonant Bass
+    "Experimental",              // Self-Osc Filter
+
+    "Bass",                      // Flo bass
+    "Leads",                     // Follow!
+    "Leads",                     // ElectroB
+    "Bass",                      // woblbass
+    "Bass",                      // digobass
+    "Pads and Duo sounds",       // pythagor
+    "Bass",                      // noleleva
+    "Pads and Duo sounds",       // ahhparis
+    "Pads and Duo sounds",       // repliknt
+    "Pads and Duo sounds",       // pwmstrng
+    "Percussion",                // dahkand
+    "Bass",                      // deetoon
+    "Bass",                      // cowgirl
+    "Experimental",              // voxelito
+    "FM and metallic textures",  // woodtock
+    "Bass",                      // bitbass
+    "Bass",                      // shorty
+    "Bass",                      // VICdbass
+    "Bass",                      // sawwy
+    "Bass",                      // reason
+    "Bass",                      // puddle
+    "Bass",                      // blopbass
+    "Bass",                      // borg
+    "Bass",                      // fatbass
+    "Bass",                      // wowwy
+    "Leads",                     // pulsar
+    "Pads and Duo sounds",       // stringe
+    "Pads and Duo sounds",       // bigStrng
+    "Leads",                     // simplBra
+    "Leads",                     // pwmBrass
+    "Arpeggios",                 // arpSynth
+    "Leads",                     // wasp
+    "Leads",                     // rendezVo
+    "FM and metallic textures",  // fullbell
+    "Leads",                     // loFiFlut
+    "Experimental",              // NESsie
+    "FM and metallic textures",  // noisBell
+    "Experimental",              // woice
+    "Experimental",              // wavesurf
+    "Sound effects",             // lazrBird
+
+    "Bass",                      // 1996 Sub Bass
+    "Bass",                      // Ibiza Bass
+    "Sound effects",             // Pong Fun
+    "Bass",                      // Sport Sub
+    "Pads and Duo sounds",       // Unwanted Truths
+    "Drones",                    // Vowel drone
+};
+static_assert(kLegacyFactoryPresetCategories.size() == swaraxt::kOriginalFactoryPresetStart);
+
 // Indexed by the existing program order. All current patches use the canonical
 // Classic configuration, including latent Dual settings.
 constexpr int kCommunityFactoryPresetStart =
@@ -819,7 +883,12 @@ std::vector<SwaraXtAudioProcessor::PresetEntry> SwaraXtAudioProcessor::getPreset
     for (int index = 0; index < factoryCount; ++index)
     {
         PresetEntry entry { const_cast<SwaraXtAudioProcessor*>(this)->getProgramName(index), {}, index, true };
-        if (const auto* original = originalPresetAt(index))
+        if (index < swaraxt::kOriginalFactoryPresetStart)
+        {
+            entry.category = kLegacyFactoryPresetCategories[static_cast<std::size_t>(index)];
+            entry.collection = "Legacy Collection";
+        }
+        else if (const auto* original = originalPresetAt(index))
         {
             entry.category = original->category;
             entry.collection = "Original Collection";
