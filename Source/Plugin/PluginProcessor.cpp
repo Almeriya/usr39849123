@@ -302,7 +302,7 @@ void canonicaliseLegacyModes(juce::ValueTree& state)
     for (auto child : state)
     {
         const auto id = child.getProperty("id").toString();
-        if (id == swaraxt::IDs::inputConditioning)
+        if (id == swaraxt::IDs::inputConditioning || id == swaraxt::IDs::delayMode)
             child.setProperty("value", 1.0, nullptr);
         else if (id == swaraxt::IDs::filterModel || id == swaraxt::IDs::dspBoardRouting)
             child.setProperty("value", 0.0, nullptr);

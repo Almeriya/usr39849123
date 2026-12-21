@@ -74,7 +74,6 @@ struct ParameterCache {
         filterEnvDepth = bindOne(IDs::filterEnvDepth);
         filterLfoDepth = bindOne(IDs::filterLfoDepth);
         fxRenderer = bindOne(IDs::fxRenderer);
-        delayMode = bindOne(IDs::delayMode);
         cloudsOn = bindOne(IDs::cloudsOn);
         cloudsMix = bindOne(IDs::cloudsMix);
         cloudsDecay = bindOne(IDs::cloudsDecay);
@@ -119,7 +118,6 @@ struct ParameterCache {
         return c;
     }
     std::atomic<float>* fxRenderer = nullptr;
-    std::atomic<float>* delayMode = nullptr;
     std::atomic<float>* cloudsOn = nullptr;
     std::atomic<float>* cloudsMix = nullptr;
     std::atomic<float>* cloudsDecay = nullptr;

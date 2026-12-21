@@ -21,7 +21,6 @@ private:
     void refreshContext();
     bool space_ = false;
     SvfSegments renderer_ { "Board renderer", { "LEGACY", "FINE" } };
-    SvfSegments delay_ { "Delay mode", { "LEG DLY", "HD DLY" } };
     juce::TextButton on_ { "OFF" };
     SwaraXtKnob mix_ { "MIX" }, decay_ { "DECAY" }, damp_ { "DAMP" };
     SwaraXtSelector fx_ { "FX", {} };
@@ -29,7 +28,7 @@ private:
     juce::ToggleButton replay_ { "Replay" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fxAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> control1Attachment_, control2Attachment_;
-    std::unique_ptr<juce::ParameterAttachment> replayAttachment_, rendererAttachment_, delayAttachment_;
+    std::unique_ptr<juce::ParameterAttachment> replayAttachment_, rendererAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAttachment_, decayAttachment_, dampAttachment_;
 };

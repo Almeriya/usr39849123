@@ -10,7 +10,7 @@ using namespace swaraxt;
 using P = SwaraXtAudioProcessor;
 using Values = std::array<int, 9>;
 constexpr Values patch{8, 99, 53, 1, 1, 1, 77, 115, 31};
-constexpr Values alternate{3, 101, 17, 0, 0, 0, 13, 45, 122};
+constexpr Values alternate{3, 101, 17, 0, 1, 0, 13, 45, 122};
 void require(bool ok, const char* why) {
     if (!ok)
         throw std::runtime_error(why);
@@ -57,18 +57,21 @@ void states() {
             "unlocked sound and protected sequence");
     write(p, alternate);
     require(p.saveUserPreset(name, true, e), "overwrite");
-    restore(p, session);
+    auto xml = juce::AudioProcessor::getXmlFromBinary(session.getData(),
+                                                      static_cast<int>(session.getSize()));
+    auto tree = juce::ValueTree::fromXml(*xml);
+    auto previousDelaySelection = tree.createCopy();
+    previousDelaySelection.getChildWithProperty("id", IDs::delayMode).setProperty("value", 0, nullptr);
+    juce::MemoryBlock bytes;
+    juce::AudioProcessor::copyXmlToBinary(*previousDelaySelection.createXml(), bytes);
+    restore(p, bytes);
     require(p.fxLocked() && !p.sequenceLocked() && read(p) == patch,
-            "project restores both locks and actual values");
+            "project restores both locks and canonicalizes the retired delay selection");
     for (int i = 0; i < p.getNumPrograms(); ++i)
         require(p.loadPresetEntry({{}, {}, i, true}, e) && read(p) == patch, "locked factory");
     p.setFxLocked(false);
     require(p.loadPresetEntry({name, file, -1, false}, e) && read(p) == alternate,
             "overwrite persists");
-    auto xml = juce::AudioProcessor::getXmlFromBinary(session.getData(),
-                                                      static_cast<int>(session.getSize()));
-    auto tree = juce::ValueTree::fromXml(*xml);
-    juce::MemoryBlock bytes;
     for (const char* corrupt : {"nan", "-1", "12.5", "128", "1e", ""}) {
         auto invalid = tree.createCopy();
         invalid.getChildWithProperty("id", IDs::cloudsMix).setProperty("value", corrupt, nullptr);
@@ -157,7 +160,7 @@ void compare(double rate, int program, bool fine, bool clouds) {
     require(stereo == clouds, "stereo topology");
 }
 void switching() {
-    // All four board choices share this timeline with the same held note.
+    // Board Off, Legacy and Fine share a timeline with the same held note.
     // Wait beyond the output queue, route fades and first diffuse stereo taps.
     for (int renderer : {0, 1})
         for (int filter = 0; filter < 6; ++filter) {
@@ -171,10 +174,9 @@ void switching() {
             juce::AudioBuffer<float> audio(2, 256);
             juce::MidiBuffer midi;
             midi.addEvent(juce::MidiMessage::noteOn(1, 41, juce::uint8(103)), 17);
-            for (int route : {0, 1, 2, 3, 0}) {
+            for (int route : {0, 1, 2, 1, 0}) {
                 set(p, IDs::dspFxProgram, route == 0 ? 0.f : 7.f);
-                set(p, IDs::fxRenderer, route >= 2 ? 1.f : 0.f);
-                set(p, IDs::delayMode, route == 3 ? 1.f : 0.f);
+                set(p, IDs::fxRenderer, route == 2 ? 1.f : 0.f);
                 for (bool enabled : {true, false}) {
                     set(p, IDs::cloudsOn, enabled ? 1.f : 0.f);
                     float difference = 0;

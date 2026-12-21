@@ -307,8 +307,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createSwaraXtParameterLayout
     // Append only. Keep the oscillator renderer and every older automation slot intact.
     params.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID { IDs::fxRenderer, 4 }, "FX Renderer", juce::StringArray { "Legacy", "Fine" }, 0));
-    params.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID { IDs::delayMode, 4 }, "Delay Mode", juce::StringArray { "Legacy", "HD" }, 1));
+    params.push_back(std::make_unique<FixedCompatibilityChoice>(
+        juce::ParameterID { IDs::delayMode, 4 }, "Delay Mode (Obsolete)",
+        juce::StringArray { "Follows FX Renderer", "Follows FX Renderer" }, 1));
     params.push_back(std::make_unique<CanonicalBooleanParameter>(
         juce::ParameterID { IDs::cloudsOn, 4 }, "Clouds On", false));
     params.push_back(std::make_unique<juce::AudioParameterInt>(

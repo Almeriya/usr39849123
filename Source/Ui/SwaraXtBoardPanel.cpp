@@ -8,7 +8,6 @@ BoardPanel::BoardPanel()
 {
     addAndMakeVisible(fx_);
     addAndMakeVisible(renderer_);
-    addChildComponent(delay_);
     addChildComponent(on_);
     on_.setClickingTogglesState(true);
     on_.setTitle("Clouds stereo reverb");
@@ -41,16 +40,9 @@ void BoardPanel::attach(juce::AudioProcessorValueTreeState& apvts)
     rendererAttachment_ = std::make_unique<juce::ParameterAttachment>(
         *apvts.getParameter(IDs::fxRenderer), [this](float v) {
             renderer_.setSelectedIndex(static_cast<int>(v));
-            refreshContext();
-        });
-    delayAttachment_ = std::make_unique<juce::ParameterAttachment>(
-        *apvts.getParameter(IDs::delayMode), [this](float v) {
-            delay_.setSelectedIndex(static_cast<int>(v));
         });
     renderer_.onSelect = [this](int i) { rendererAttachment_->setValueAsCompleteGesture(static_cast<float>(i)); };
-    delay_.onSelect = [this](int i) { delayAttachment_->setValueAsCompleteGesture(static_cast<float>(i)); };
     rendererAttachment_->sendInitialUpdate();
-    delayAttachment_->sendInitialUpdate();
     using State = juce::AudioProcessorValueTreeState;
     onAttachment_ = std::make_unique<State::ButtonAttachment>(apvts, IDs::cloudsOn, on_);
     mixAttachment_ = std::make_unique<State::SliderAttachment>(apvts, IDs::cloudsMix, mix_.slider());
@@ -87,10 +79,8 @@ void BoardPanel::resized()
     damp_.setBounds(space);
     auto choices = area.removeFromLeft(124);
     fx_.setBounds(choices.removeFromTop(35));
-    choices.removeFromTop(1);
-    renderer_.setBounds(choices.removeFromTop((choices.getHeight() - 1) / 2));
-    choices.removeFromTop(1);
-    delay_.setBounds(choices);
+    choices.removeFromTop(4);
+    renderer_.setBounds(choices.removeFromTop(23));
     area.removeFromLeft(6);
     control1_.setBounds(area.removeFromLeft((area.getWidth() - 4) / 2));
     area.removeFromLeft(4);
@@ -134,8 +124,6 @@ void BoardPanel::refreshContext()
     control2_.slider().setTooltip(context[1]);
     fx_.setVisible(!space_);
     renderer_.setVisible(!space_);
-    const bool delay = (choice >= 6 && choice <= 8) || (choice >= 11 && choice <= 14);
-    delay_.setVisible(!space_ && delay && renderer_.selectedIndex() == 1);
     control1_.setVisible(!space_ && choice != 0);
     control2_.setVisible(!space_ && choice != 0 && choice != 15);
     replay_.setVisible(!space_ && choice == 15);

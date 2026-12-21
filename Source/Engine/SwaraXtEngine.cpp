@@ -381,8 +381,7 @@ void SwaraXtEngine::applyParameters(const SequenceSnapshot& sequence, uint32_t r
     cloudsMix_ = ParameterCache::loadInt(parameterCache_->cloudsMix);
     cloudsDecay_ = ParameterCache::loadInt(parameterCache_->cloudsDecay);
     cloudsDamp_ = ParameterCache::loadInt(parameterCache_->cloudsDamp);
-    requestedFx_ = { fine, fine && board::ordinaryDelay(nextBoard.effect)
-        && ParameterCache::loadInt(parameterCache_->delayMode) != 0, fine || cloudsEnabled_ };
+    requestedFx_ = { fine, fine || cloudsEnabled_ };
     desktopFx_.master(master, snapBoardOnApply_);
     if (!requestedBoard_.sameTopology(nextBoard) || requestedBoard_.cv1 != nextBoard.cv1
         || requestedBoard_.cv2 != nextBoard.cv2)
@@ -888,7 +887,7 @@ void SwaraXtEngine::updateFilterFromShruthi()
         activeBoard_.cv2 = board::BoardControl::nativeCv(voice.cv_2());
         activeBoard_.tempo = boardTempo_;
         if (activeFx_.fine)
-            desktopFx_.control(activeBoard_, activeFx_.hd);
+            desktopFx_.control(activeBoard_);
     }
     boardTailSeconds_.store(board::BoardProcessor::tailSeconds(activeBoard_), std::memory_order_relaxed);
 }

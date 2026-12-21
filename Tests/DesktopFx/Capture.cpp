@@ -24,7 +24,7 @@ struct Hash {
     }
 };
 static void run(const std::string& tag, int program, int fx, int hd, int filter, bool fine,
-                bool clouds, bool delayHD, int blocks, bool save, bool rapid = false,
+                bool clouds, int blocks, bool save, bool rapid = false,
                 bool idle = false) {
     Processor p;
     juce::String error;
@@ -42,8 +42,6 @@ static void run(const std::string& tag, int program, int fx, int hd, int filter,
     set(p, IDs::master, .48f);
     if (fine)
         set(p, "fx.renderer", 1);
-    if (fine && !delayHD)
-        set(p, "fx.delayMode", 0);
     if (clouds)
         set(p, "clouds.on", 1);
     if (rapid) {
@@ -155,24 +153,23 @@ int main(int argc, char** argv) {
             for (int fx = 0; fx <= 16; ++fx)
                 run("matrix-" + std::to_string(hd) + "-" + std::to_string(filter) + "-" +
                         std::to_string(fx),
-                    57, fx, hd, filter, false, false, false, 200, false);
-    run("idle", 57, 0, 1, 1, false, false, false, 1500, false, false, true);
+                    57, fx, hd, filter, false, false, 200, false);
+    run("idle", 57, 0, 1, 1, false, false, 1500, false, false, true);
     for (int fx = 0; fx <= 16; ++fx)
-        run("legacy-" + std::to_string(fx), 57, fx, 1, 1, false, false, false, 1125, true);
+        run("legacy-" + std::to_string(fx), 57, fx, 1, 1, false, false, 1125, true);
     if (argc > 1) {
         for (int fx = 0; fx <= 16; ++fx)
-            run("fine-" + std::to_string(fx), 57, fx, 1, 1, true, false, true, 1125, true);
-        run("fine-legacy", 57, 7, 1, 1, true, false, false, 1125, true);
-        run("sequence-dry", 57, 0, 1, 1, false, false, false, 1500, true);
-        run("sequence-space", 57, 7, 1, 1, true, true, true, 1500, true);
-        run("dry-long", 57, 0, 1, 1, false, false, false, 2250, true);
-        run("clouds", 57, 0, 1, 1, false, true, false, 2250, true);
-        run("combined", 57, 8, 1, 1, true, true, true, 2250, true);
-        run("rapid", 57, 11, 1, 0, true, true, true, 1875, true, true);
+            run("fine-" + std::to_string(fx), 57, fx, 1, 1, true, false, 1125, true);
+        run("sequence-dry", 57, 0, 1, 1, false, false, 1500, true);
+        run("sequence-space", 57, 7, 1, 1, true, true, 1500, true);
+        run("dry-long", 57, 0, 1, 1, false, false, 2250, true);
+        run("clouds", 57, 0, 1, 1, false, true, 2250, true);
+        run("combined", 57, 8, 1, 1, true, true, 2250, true);
+        run("rapid", 57, 11, 1, 0, true, true, 1875, true, true);
         for (int program : {129, 181, 237, 301}) {
-            run("dry-" + std::to_string(program), program, 0, 1, 1, false, false, false, 1500,
+            run("dry-" + std::to_string(program), program, 0, 1, 1, false, false, 1500,
                 true);
-            run("space-" + std::to_string(program), program, 7, 1, 1, true, true, true, 1500, true);
+            run("space-" + std::to_string(program), program, 7, 1, 1, true, true, 1500, true);
         }
     }
 }
