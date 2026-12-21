@@ -506,6 +506,11 @@ juce::AudioProcessorEditor* SwaraXtAudioProcessor::createEditor()
 double SwaraXtAudioProcessor::getTailLengthSeconds() const
 {
     const auto controls = parameterCache_.boardControls();
+    // Modulated feedback can sustain well beyond a static decay estimate.
+    if (swaraxt::ParameterCache::loadInt(parameterCache_.cloudsOn)
+        || (swaraxt::ParameterCache::loadInt(parameterCache_.fxRenderer)
+            && controls.effect != swaraxt::board::Effect::off))
+        return std::numeric_limits<double>::infinity();
     return swaraxt::SwaraXtEngine::kOutputLatencyNativeSamples / swaraxt::SwaraXtEngine::kInternalSampleRate
         + std::max(swaraxt::board::BoardProcessor::tailSeconds(controls), engine_.boardTailSeconds());
 }

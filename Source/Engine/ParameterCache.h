@@ -73,6 +73,12 @@ struct ParameterCache {
         filterKeyTracking = bindOne(IDs::filterKeyTracking);
         filterEnvDepth = bindOne(IDs::filterEnvDepth);
         filterLfoDepth = bindOne(IDs::filterLfoDepth);
+        fxRenderer = bindOne(IDs::fxRenderer);
+        delayMode = bindOne(IDs::delayMode);
+        cloudsOn = bindOne(IDs::cloudsOn);
+        cloudsMix = bindOne(IDs::cloudsMix);
+        cloudsDecay = bindOne(IDs::cloudsDecay);
+        cloudsDamp = bindOne(IDs::cloudsDamp);
         dspFxProgram = bindOne(IDs::dspFxProgram);
         dspFxParam1 = bindOne(IDs::dspFxParam1);
         dspFxParam2 = bindOne(IDs::dspFxParam2);
@@ -112,6 +118,12 @@ struct ParameterCache {
         c.tempo = board::BoardControl::tempoCode(static_cast<double>(load(seqTempo)));
         return c;
     }
+    std::atomic<float>* fxRenderer = nullptr;
+    std::atomic<float>* delayMode = nullptr;
+    std::atomic<float>* cloudsOn = nullptr;
+    std::atomic<float>* cloudsMix = nullptr;
+    std::atomic<float>* cloudsDecay = nullptr;
+    std::atomic<float>* cloudsDamp = nullptr;
     std::atomic<float>* dspFxProgram = nullptr;
     std::atomic<float>* dspFxParam1 = nullptr;
     std::atomic<float>* dspFxParam2 = nullptr;

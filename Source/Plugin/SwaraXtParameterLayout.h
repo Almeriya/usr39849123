@@ -68,6 +68,12 @@ static constexpr const char* dspFxParam2 = "dsp.param2";
 static constexpr const char* dspBoardRouting = "dsp.route";
 static constexpr const char* postMixer = "mix.postMixer";
 static constexpr const char* inputConditioning = "mix.inputConditioning";
+static constexpr const char* fxRenderer = "fx.renderer";
+static constexpr const char* delayMode = "fx.delayMode";
+static constexpr const char* cloudsOn = "clouds.on";
+static constexpr const char* cloudsMix = "clouds.mix";
+static constexpr const char* cloudsDecay = "clouds.decay";
+static constexpr const char* cloudsDamp = "clouds.damp";
 }  // namespace IDs
 
 juce::AudioProcessorValueTreeState::ParameterLayout createSwaraXtParameterLayout();
