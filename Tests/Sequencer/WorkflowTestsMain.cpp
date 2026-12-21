@@ -155,7 +155,9 @@ void textChecks() {
         const auto font = lnf.font(role);
         const bool bold = role == TextRole::sectionHeader || role == TextRole::actionText
             || role == TextRole::aboutHeading;
-        check(font.getTypefacePtr()->getName() == (bold ? "Adriatica Next Condensed" : "Adriatica Next"),
+        // P01 ships the fitted family. Keep checking each resolved face
+        // and style, including the distinct condensed heading family.
+        check(font.getTypefacePtr()->getName() == (bold ? "Adriatica Next 2P Fit Cn" : "Adriatica Next 2P Fit"),
               "semantic role uses embedded release face");
         check(font.getTypefacePtr()->getStyle() == (bold ? "Bold" : "Medium"),
               "semantic role uses real release weight");
