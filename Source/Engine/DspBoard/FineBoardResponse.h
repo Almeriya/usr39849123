@@ -21,7 +21,7 @@ public:
         constexpr double pi = 3.141592653589793, eps2 = 0.9952623149688795;
         const double mu = std::asinh(1 / std::sqrt(eps2)) / 4;
         const double wc = 2 * pi * 19000 / rate;
-        for (int i = 0; i < 2; ++i) {
+        for (unsigned i = 0; i < 2; ++i) {
             const auto angle = pi * (2 * i + 1) / 8;
             auto p = std::polar(std::exp(-wc * std::sinh(mu) * std::sin(angle)),
                                 wc * std::cosh(mu) * std::cos(angle));
@@ -48,8 +48,8 @@ public:
         fir = {};
         fir[0] = std::exp(.5 * c[0]);
         double sum = fir[0];
-        for (int n = 1; n < taps; ++n) {
-            for (int k = 1; k <= n; ++k)
+        for (unsigned n = 1; n < taps; ++n) {
+            for (unsigned k = 1; k <= n; ++k)
                 fir[n] += k * c[k] * fir[n - k] / n;
             sum += fir[n];
         }
@@ -67,7 +67,7 @@ public:
     }
     float process(float input) noexcept {
         double x = fir[0] * input;
-        for (int i = taps - 1; i > 0; --i) {
+        for (unsigned i = taps - 1; i > 0; --i) {
             history[i] = history[i - 1];
             x += fir[i] * history[i];
         }

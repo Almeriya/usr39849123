@@ -83,6 +83,8 @@ class SwaraXtAudioProcessor : public juce::AudioProcessor,
     swaraxt::SequenceState& sequenceState() noexcept { return sequenceState_; }
     const swaraxt::SequenceState& sequenceState() const noexcept { return sequenceState_; }
     int sequencePlaybackStep() const noexcept { return engine_.sequencePlaybackStep(); }
+    bool fxLocked() const noexcept { return fxLocked_.load(std::memory_order_relaxed); }
+    void setFxLocked(bool locked) noexcept { fxLocked_.store(locked, std::memory_order_relaxed); }
     bool sequenceLocked() const noexcept { return sequenceLocked_.load(std::memory_order_relaxed); }
     void setSequenceLocked(bool locked) noexcept { sequenceLocked_.store(locked, std::memory_order_relaxed); }
     bool loadTuningBytes(const void* data, size_t size) { return engine_.loadTuningBytes(static_cast<const uint8_t*>(data), size); }
@@ -263,6 +265,7 @@ class SwaraXtAudioProcessor : public juce::AudioProcessor,
     static constexpr uint64_t kRestoreRevisionMask = (uint64_t { 1 } << 56) - 1;
     std::atomic<uint64_t> restoreRequestRevision_ { 0 };
     std::atomic<uint64_t> restoreNotification_ { 0 };
+    std::atomic<bool> fxLocked_ { false };
     std::atomic<bool> sequenceLocked_ { false };
     std::atomic<unsigned> randomNoteRange_ { 36u | (12u << 8) };
     bool isPrepared_ = false;

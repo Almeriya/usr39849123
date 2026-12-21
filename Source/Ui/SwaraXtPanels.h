@@ -185,6 +185,7 @@ class MainPanel : public juce::Component {
     LfoTrace lfo1Trace_;
     LfoTrace lfo2Trace_;
     juce::TextButton seqViewButton_ { "SEQ/ARP" };
+    juce::TextButton spaceButton_ { "CLOUDS" }, fxLockButton_ { "LOCK" };
     juce::TextButton boardViewButton_ { "FX" };
     juce::ComboBox filterModel_;
     juce::Label filterQualityLabel_;

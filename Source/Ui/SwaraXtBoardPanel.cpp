@@ -7,6 +7,14 @@ namespace swaraxt::ui {
 BoardPanel::BoardPanel()
 {
     addAndMakeVisible(fx_);
+    addAndMakeVisible(renderer_);
+    addChildComponent(delay_);
+    addChildComponent(on_);
+    on_.setClickingTogglesState(true);
+    on_.setTitle("Clouds stereo reverb");
+    on_.setTooltip("Enable Clouds after the board effects");
+    on_.onStateChange = [this] { on_.setButtonText(on_.getToggleState() ? "ON" : "OFF"); };
+    for (auto* knob : { &mix_, &decay_, &damp_ }) addChildComponent(*knob);
     for (auto* control : { &control1_, &control2_ }) addAndMakeVisible(*control);
     addChildComponent(replay_);
     replay_.setTooltip("Unchecked: record. Checked: replay. Recorded audio is transient and is cleared on preset/state load.");
@@ -30,6 +38,27 @@ void BoardPanel::attach(juce::AudioProcessorValueTreeState& apvts)
         combo.addItemList(parameter->choices, 1);
         return std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, id, combo);
     };
+    rendererAttachment_ = std::make_unique<juce::ParameterAttachment>(
+        *apvts.getParameter(IDs::fxRenderer), [this](float v) {
+            renderer_.setSelectedIndex(static_cast<int>(v));
+            refreshContext();
+        });
+    delayAttachment_ = std::make_unique<juce::ParameterAttachment>(
+        *apvts.getParameter(IDs::delayMode), [this](float v) {
+            delay_.setSelectedIndex(static_cast<int>(v));
+        });
+    renderer_.onSelect = [this](int i) { rendererAttachment_->setValueAsCompleteGesture(static_cast<float>(i)); };
+    delay_.onSelect = [this](int i) { delayAttachment_->setValueAsCompleteGesture(static_cast<float>(i)); };
+    rendererAttachment_->sendInitialUpdate();
+    delayAttachment_->sendInitialUpdate();
+    using State = juce::AudioProcessorValueTreeState;
+    onAttachment_ = std::make_unique<State::ButtonAttachment>(apvts, IDs::cloudsOn, on_);
+    mixAttachment_ = std::make_unique<State::SliderAttachment>(apvts, IDs::cloudsMix, mix_.slider());
+    decayAttachment_ = std::make_unique<State::SliderAttachment>(apvts, IDs::cloudsDecay, decay_.slider());
+    dampAttachment_ = std::make_unique<State::SliderAttachment>(apvts, IDs::cloudsDamp, damp_.slider());
+    mix_.slider().setDoubleClickReturnValue(true, 54);
+    decay_.slider().setDoubleClickReturnValue(true, 104);
+    damp_.slider().setDoubleClickReturnValue(true, 75);
     fxAttachment_ = attachChoice(fx_.combo(), IDs::dspFxProgram);
     control1Attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, IDs::dspFxParam1, control1_.slider());
     control2Attachment_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, IDs::dspFxParam2, control2_.slider());
@@ -51,7 +80,17 @@ void BoardPanel::attach(juce::AudioProcessorValueTreeState& apvts)
 void BoardPanel::resized()
 {
     auto area = getLocalBounds();
-    fx_.setBounds(area.removeFromLeft(124).removeFromTop(35));
+    auto space = area;
+    on_.setBounds(space.removeFromLeft(66).reduced(3, 0).withSizeKeepingCentre(60, 23));
+    mix_.setBounds(space.removeFromLeft(space.getWidth() / 3));
+    decay_.setBounds(space.removeFromLeft(space.getWidth() / 2));
+    damp_.setBounds(space);
+    auto choices = area.removeFromLeft(124);
+    fx_.setBounds(choices.removeFromTop(35));
+    choices.removeFromTop(1);
+    renderer_.setBounds(choices.removeFromTop((choices.getHeight() - 1) / 2));
+    choices.removeFromTop(1);
+    delay_.setBounds(choices);
     area.removeFromLeft(6);
     control1_.setBounds(area.removeFromLeft((area.getWidth() - 4) / 2));
     area.removeFromLeft(4);
@@ -66,6 +105,12 @@ void BoardPanel::lookAndFeelChanged()
     replay_.setColour(juce::ToggleButton::textColourId, Palette::cream());
     replay_.setColour(juce::ToggleButton::tickColourId, Palette::accent());
     replay_.setColour(juce::ToggleButton::tickDisabledColourId, Palette::muted());
+}
+
+void BoardPanel::showClouds(bool visible)
+{
+    space_ = visible;
+    refreshContext();
 }
 
 void BoardPanel::refreshContext()
@@ -87,8 +132,14 @@ void BoardPanel::refreshContext()
     control2_.setLabel(context[1]);
     control1_.slider().setTooltip(context[0]);
     control2_.slider().setTooltip(context[1]);
-    control1_.setVisible(choice != 0);
-    control2_.setVisible(choice != 0 && choice != 15);
-    replay_.setVisible(choice == 15);
+    fx_.setVisible(!space_);
+    renderer_.setVisible(!space_);
+    const bool delay = (choice >= 6 && choice <= 8) || (choice >= 11 && choice <= 14);
+    delay_.setVisible(!space_ && delay && renderer_.selectedIndex() == 1);
+    control1_.setVisible(!space_ && choice != 0);
+    control2_.setVisible(!space_ && choice != 0 && choice != 15);
+    replay_.setVisible(!space_ && choice == 15);
+    on_.setVisible(space_);
+    for (auto* knob : { &mix_, &decay_, &damp_ }) knob->setVisible(space_);
 }
 }

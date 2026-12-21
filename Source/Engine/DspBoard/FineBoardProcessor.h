@@ -190,7 +190,15 @@ public:
                 phase += window;
             return blend(v, wet, y);
         }
-        default: {
+        case Effect::delay:
+        case Effect::delayFeedback:
+        case Effect::delayDub:
+        case Effect::crushDelayFeedback:
+        case Effect::crushDelayDub:
+        case Effect::delay16:
+        case Effect::delay12:
+        case Effect::delay8:
+        case Effect::delay3_16: {
             bool raw = p == Effect::crushDelayFeedback || p == Effect::crushDelayDub;
             input = raw ? v : drain(blend(input, v, lp));
             for (unsigned n = ticks(); n; --n) {
@@ -201,6 +209,7 @@ public:
             return v + y * output;
         }
         }
+        return v;
     }
     float process(float v) noexcept {
         return control.effect == Effect::off ? v : response.process(render(v));

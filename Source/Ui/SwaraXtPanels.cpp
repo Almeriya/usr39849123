@@ -108,6 +108,19 @@ MainPanel::MainPanel()
     dualSvfViewButton_.onClick = [this] {
         if (dualSvfView_) setDualSvfView(! dualSvfView_->isVisible());
     };
+    perfModule_.addChildComponent(spaceButton_);
+    perfModule_.addChildComponent(fxLockButton_);
+    spaceButton_.getProperties().set("swaraxtSecondaryAction", true);
+    spaceButton_.onClick = [this] {
+        boardView_->showClouds(!boardView_->showingClouds());
+        setBoardEditorView(true);
+    };
+    fxLockButton_.setTitle("FX Lock");
+    fxLockButton_.setTooltip("Keep board and Clouds settings during preset recall");
+    fxLockButton_.setClickingTogglesState(true);
+    fxLockButton_.onClick = [this] {
+        if (processor_) processor_->setFxLocked(fxLockButton_.getToggleState());
+    };
     perfModule_.addAndMakeVisible(boardViewButton_);
     boardViewButton_.getProperties().set("swaraxtSecondaryAction", true);
     boardViewButton_.setTooltip("Effects after the selected filter");
@@ -273,6 +286,7 @@ void MainPanel::lookAndFeelChanged()
 void MainPanel::refreshExperimentalSvf()
 {
     if (processor_ == nullptr) return;
+    fxLockButton_.setToggleState(processor_->fxLocked(), juce::dontSendNotification);
     const auto requested = processor_->experimentalSvfSelection();
     const auto quality = std::find(filterQualities.begin(), filterQualities.end(), processor_->filterQuality());
     filterQuality_.setSelectedIndex(static_cast<int>(quality - filterQualities.begin()));
@@ -300,9 +314,13 @@ void MainPanel::setDualSvfView(bool visible)
 void MainPanel::setBoardEditorView(bool visible)
 {
     showingBoard_ = visible;
-    perfModule_.setTitle(visible ? "FX" : "GLOBAL");
+    const bool space = boardView_->showingClouds();
+    perfModule_.setTitle(visible ? (space ? "CLOUDS" : "FX") : "GLOBAL");
+    spaceButton_.setButtonText(space ? "FX BOARD" : "CLOUDS");
+    spaceButton_.setVisible(visible);
+    fxLockButton_.setVisible(visible);
     boardViewButton_.setButtonText(visible ? "GLOBAL" : "FX");
-    boardViewButton_.setTooltip(visible ? "Return to Global controls" : "Effects after the Classic filter");
+    boardViewButton_.setTooltip(visible ? "Return to Global controls" : "Effects after the selected filter");
     reflow();
 }
 
@@ -447,6 +465,8 @@ void MainPanel::reflow()
     layoutRow(mix, { selectors_[kMixOperator].get(), selectors_[kSubShape].get() }, 5);
 
     auto filter = filterModule_.body().getLocalBounds();
+    spaceButton_.setBounds(10, 1, 78, 18);
+    fxLockButton_.setBounds(196, 1, 47, 18);
     boardViewButton_.setBounds(247, 1, 60, 18);
     perfModule_.setPrimaryActionBounds(boardViewButton_.getBounds());
     layoutRow(filter, { knobs_[kFilterCutoff].get(), knobs_[kFilterResonance].get(),

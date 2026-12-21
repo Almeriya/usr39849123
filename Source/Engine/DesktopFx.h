@@ -58,7 +58,7 @@ public:
         if (snap) {
             gain = target = value;
             remaining = 0;
-        } else if (value != target) {
+        } else if (value < target || value > target) {
             target = value;
             remaining = ramp;
             delta = (target - gain) / static_cast<float>(ramp);

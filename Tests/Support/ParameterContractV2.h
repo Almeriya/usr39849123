@@ -71,20 +71,27 @@ inline constexpr ParameterContract parameterContractV2[] {
 static_assert(std::size(parameterContractV2) == 95);
 inline constexpr ParameterContract hdRendererContract {"synthesis.hd", 0, 1, 1, 1, 3, false, true};
 
+inline constexpr ParameterContract desktopFxContract[] = {
+    {"fx.renderer", 0, 1, 0, 1, 4}, {"fx.delayMode", 0, 1, 1, 1, 4},
+    {"clouds.on", 0, 1, 0, 1, 4, false, true}, {"clouds.mix", 0, 127, 54, 1, 4},
+    {"clouds.decay", 0, 127, 104, 1, 4}, {"clouds.damp", 0, 127, 75, 1, 4}
+};
+
 template <typename Check>
 void checkParameterContract(const juce::AudioProcessor& processor, Check check)
 {
     const auto& parameters = processor.getParameters();
     constexpr int historicalCount = static_cast<int>(std::size(parameterContractV2));
-    check(parameters.size() == historicalCount + 1, "95 historical parameters and one HD append");
+    check(parameters.size() == historicalCount + 7, "95 historical parameters, HD and six FX parameters");
     std::set<std::string> ids;
     for (int index = 0; index < parameters.size(); ++index) {
         const auto* p = dynamic_cast<const juce::RangedAudioParameter*>(parameters[index]);
         check(p != nullptr, "parameter retains ranged identity");
         if (p == nullptr) continue;
         check(ids.insert(p->paramID.toStdString()).second, "no duplicate parameter IDs");
-        if (index > historicalCount) continue;
-        const auto& expected = index == historicalCount ? hdRendererContract : parameterContractV2[index];
+        if (index > historicalCount + 6) continue;
+        const auto& expected = index < historicalCount ? parameterContractV2[index]
+            : index == historicalCount ? hdRendererContract : desktopFxContract[index - historicalCount - 1];
         if (index == historicalCount)
             check(p->isBoolean() && !p->isAutomatable(), "HD is a non-automatable boolean");
         const auto field = [&](bool valid, const char* label, double actual, double current) {

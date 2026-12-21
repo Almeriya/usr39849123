@@ -184,7 +184,16 @@ void testEditor()
                 }
             }
             set(p,IDs::dspFxProgram,9);
-            snapshot(editor,"board-"+juce::String(int(skin))+"-"+juce::String(int(size)));
+            const auto suffix=juce::String(int(skin))+"-"+juce::String(int(size));
+            snapshot(editor,"board-"+suffix);
+            set(p,IDs::dspFxProgram,8);set(p,IDs::fxRenderer,1);
+            snapshot(editor,"fine-"+suffix);
+            panel.showClouds(true);editor.setBoardEditorViewForTests(true);
+            require(!panel.control1().isVisible() && !panel.control2().isVisible(),"isolated Clouds page");
+            set(p,IDs::cloudsOn,1);
+            snapshot(editor,"clouds-"+suffix);
+            panel.showClouds(false);editor.setBoardEditorViewForTests(true);
+            set(p,IDs::cloudsOn,0);set(p,IDs::fxRenderer,0);
         }
     }
     set(p,IDs::dspFxProgram,15);

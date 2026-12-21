@@ -9,6 +9,8 @@ public:
     ~BoardPanel() override;
     void attach(juce::AudioProcessorValueTreeState&);
     void resized() override;
+    void showClouds(bool visible);
+    bool showingClouds() const noexcept { return space_; }
     void lookAndFeelChanged() override;
     juce::ComboBox& fxCombo() noexcept { return fx_.combo(); }
     SwaraXtKnob& control1() noexcept { return control1_; }
@@ -17,11 +19,18 @@ public:
 private:
     void comboBoxChanged(juce::ComboBox*) override;
     void refreshContext();
+    bool space_ = false;
+    SvfSegments renderer_ { "Board renderer", { "LEGACY", "FINE" } };
+    SvfSegments delay_ { "Delay mode", { "OLD DLY", "HD DLY" } };
+    juce::TextButton on_ { "OFF" };
+    SwaraXtKnob mix_ { "MIX" }, decay_ { "DECAY" }, damp_ { "DAMP" };
     SwaraXtSelector fx_ { "FX", {} };
     SwaraXtKnob control1_ { "" }, control2_ { "" };
     juce::ToggleButton replay_ { "Replay" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> fxAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> control1Attachment_, control2Attachment_;
-    std::unique_ptr<juce::ParameterAttachment> replayAttachment_;
+    std::unique_ptr<juce::ParameterAttachment> replayAttachment_, rendererAttachment_, delayAttachment_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAttachment_, decayAttachment_, dampAttachment_;
 };
 }

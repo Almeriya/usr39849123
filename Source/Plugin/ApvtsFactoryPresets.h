@@ -9,6 +9,7 @@
 
 #include "Plugin/ApvtsFactoryPresetData.h"
 #include "Plugin/SequenceParameters.h"
+#include "Plugin/FxParameters.h"
 
 namespace swaraxt {
 
@@ -17,13 +18,14 @@ class ApvtsFactoryPresets {
     static void applyParams(const ApvtsFactoryParam* params,
                             std::size_t count,
                             juce::AudioProcessorValueTreeState& apvts,
-                            bool preserveSequence = false) noexcept
+                            bool preserveSequence = false, bool preserveFx = false) noexcept
     {
         if (params == nullptr || count == 0)
             return;
 
         for (std::size_t i = 0; i < count; ++i)
         {
+            if (preserveFx && isFxParameter(params[i].id)) continue;
             if (preserveSequence && isSequenceParameter(params[i].id)) continue;
             auto* parameter = apvts.getParameter(params[i].id);
             if (parameter == nullptr)
