@@ -281,9 +281,9 @@ int main(int argc, char** argv)
         setParam(processor, swaraxt::IDs::seqMode, static_cast<float>(shruthi::SEQUENCER_MODE_SEQ));
         setParam(processor, swaraxt::IDs::seqTempo, 140.0f);
     });
-    const int programs = SwaraXtAudioProcessor{}.getNumPrograms();
-    if (programs != 57)
-        fail("factory program count");
+    // Keep the published Classic reference matrix on its original slots.
+    constexpr int programs = swaraxt::kOriginalFactoryPresetStart;
+    static_assert(programs == 57);
     for (int program = 0; program < programs; ++program)
     {
         const std::string name = "factory-" + std::to_string(program);

@@ -5,6 +5,7 @@
 
 #include "Plugin/ApvtsFactoryPresetData.h"
 #include "Plugin/ApvtsFactoryPresets.h"
+#include "Plugin/OriginalFactoryPresetData.h"
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/ShruthiFactoryPresetData.h"
 #include "Plugin/ShruthiFactoryPresets.h"
@@ -232,10 +233,10 @@ void verifyMainOperatorIsIndependentFromModOperators()
 void verifyProgramLayout()
 {
     SwaraXtAudioProcessor proc;
-    const int expected = swaraxt::kUserFactoryPresetStart
-        + static_cast<int>(swaraxt::kUserFactoryPresetCount);
+    const int expected = swaraxt::kOriginalFactoryPresetStart
+        + static_cast<int>(swaraxt::kOriginalPresetCount + swaraxt::kCommunityPresets.size());
     expect(proc.getNumPrograms() == expected, "total factory program count");
-    expect(expected == 57, "11 native + 40 Mutable + 6 user = 57");
+    expect(swaraxt::kOriginalFactoryPresetStart == 57, "11 native + 40 Mutable + 6 user = 57");
     expect(std::strcmp(proc.getProgramName(0).toRawUTF8(), "Saw Bass") == 0,
            "native indices preserved");
     expect(std::strcmp(proc.getProgramName(swaraxt::kShruthiFactoryPresetStart).toRawUTF8(),

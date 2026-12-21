@@ -117,8 +117,8 @@ set(SWARAXT_UI_SOURCES
 
 juce_add_binary_data(SwaraXTFonts
     SOURCES
-        resources/Fonts/AdriaticaNext-Medium.ttf
-        resources/Fonts/AdriaticaNext-CondensedBold.ttf
+        resources/Fonts/AdriaticaNext2Fit-Medium.ttf
+        resources/Fonts/AdriaticaNext2Fit-CondensedBold.ttf
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/Skin/MidnightGold/braid.svg"
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/Skin/Shared/montronedsp_wordmark.svg"
         "${CMAKE_CURRENT_SOURCE_DIR}/resources/Skin/Shared/stones_letters.svg"

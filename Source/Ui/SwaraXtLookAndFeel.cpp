@@ -23,8 +23,8 @@ juce::Typeface::Ptr loadEmbeddedFont(const char* resourceName)
 }  // namespace
 
 SwaraXtLookAndFeel::SwaraXtLookAndFeel()
-    : typography_(loadEmbeddedFont("AdriaticaNextMedium_ttf"),
-                  loadEmbeddedFont("AdriaticaNextCondensedBold_ttf"))
+    : typography_(loadEmbeddedFont("AdriaticaNext2FitMedium_ttf"),
+                  loadEmbeddedFont("AdriaticaNext2FitCondensedBold_ttf"))
 {
     applySkin();
 }
