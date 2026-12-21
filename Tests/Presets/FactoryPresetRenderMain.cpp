@@ -125,29 +125,69 @@ Metrics render(int program, const Phrase& phrase, juce::AudioFormatWriter* write
     return metrics;
 }
 
-bool hasOriginalMenu(juce::Component& component)
+const juce::PopupMenu* findCollection(juce::Component& component, const juce::String& name)
 {
     if (auto* combo = dynamic_cast<juce::ComboBox*>(&component))
     {
-        for (juce::PopupMenu::MenuItemIterator items(*combo->getRootMenu(), true); items.next();)
-            if (items.getItem().text == "Original Collection" && items.getItem().subMenu != nullptr)
-                return true;
+        for (juce::PopupMenu::MenuItemIterator items(*combo->getRootMenu()); items.next();)
+            if (items.getItem().text == name && items.getItem().subMenu != nullptr)
+                return items.getItem().subMenu.get();
     }
     for (auto* child : component.getChildren())
-        if (hasOriginalMenu(*child)) return true;
-    return false;
+        if (auto* menu = findCollection(*child, name))
+            return menu;
+    return nullptr;
+}
+
+void checkFactoryCollection(juce::Component& editor,
+                            const std::vector<SwaraXtAudioProcessor::PresetEntry>& entries,
+                            const juce::String& name, int firstProgram, int endProgram)
+{
+    const auto* menu = findCollection(editor, name);
+    if (menu == nullptr)
+        throw std::runtime_error(name.toStdString() + " missing from the preset menu");
+
+    std::vector<bool> found(static_cast<std::size_t>(endProgram - firstProgram), false);
+    for (juce::PopupMenu::MenuItemIterator categories(*menu); categories.next();)
+    {
+        const auto& category = categories.getItem();
+        if (category.text.isEmpty() || category.subMenu == nullptr || category.subMenu->getNumItems() == 0)
+            throw std::runtime_error("Invalid factory category submenu");
+
+        for (juce::PopupMenu::MenuItemIterator presets(*category.subMenu); presets.next();)
+        {
+            const auto& item = presets.getItem();
+            const int program = item.itemID - 1;
+            if (program < firstProgram || program >= endProgram)
+                throw std::runtime_error("Unexpected program in factory category submenu");
+            const auto index = static_cast<std::size_t>(program - firstProgram);
+            const auto& entry = entries.at(static_cast<std::size_t>(program));
+            if (found[index] || !entry.isFactory || entry.factoryIndex != program
+                || entry.collection != name || entry.category != category.text
+                || item.text != entry.name || item.customCallback == nullptr)
+                throw std::runtime_error("Incorrect menu item for " + entry.name.toStdString());
+            found[index] = true;
+        }
+    }
+
+    if (std::find(found.begin(), found.end(), false) != found.end())
+        throw std::runtime_error("Missing presets in " + name.toStdString());
 }
 
 void checkOriginalRecall()
 {
     SwaraXtAudioProcessor source;
+    const auto entries = source.getPresetEntries();
     {
         std::unique_ptr<juce::AudioProcessorEditor> editor(source.createEditor());
-        if (!hasOriginalMenu(*editor))
-            throw std::runtime_error("Original Collection missing from the preset menu");
+        const int originalStart = swaraxt::kOriginalFactoryPresetStart;
+        checkFactoryCollection(*editor, entries, "Legacy Collection", 0, originalStart);
+        checkFactoryCollection(*editor, entries, "Original Collection", originalStart,
+                               originalStart + static_cast<int>(swaraxt::kOriginalPresetCount));
     }
+    std::fprintf(stderr, "Legacy Collection browser lists all %d factory programs by category.\n",
+                 swaraxt::kOriginalFactoryPresetStart);
     SwaraXtAudioProcessor restored;
-    const auto entries = source.getPresetEntries();
     for (std::size_t i = 0; i < swaraxt::kOriginalPresetCount; ++i)
     {
         const auto& record = swaraxt::kOriginalPresets[i];
