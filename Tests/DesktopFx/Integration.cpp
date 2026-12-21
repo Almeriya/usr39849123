@@ -195,6 +195,40 @@ void switching() {
             }
         }
 }
+void cloudsOwnership() {
+    // Mute the send mix so that reverb cannot mask a lost recording.
+    for (bool fine : {false, true})
+        for (bool initiallyOn : {false, true}) {
+            P p;
+            set(p, IDs::cloudsMix, 0);
+            prepare(p, 48000, 15, .4f, fine, initiallyOn);
+            set(p, IDs::dspFxParam1, 54);
+            set(p, IDs::dspFxParam2, 0);
+            juce::AudioBuffer<float> audio(2, 256);
+            juce::MidiBuffer midi;
+            float peakBefore = 0, peakAfter = 0;
+            for (int i = 0; i < 430; ++i) {
+                midi.clear();
+                if (i == 0)
+                    midi.addEvent(juce::MidiMessage::noteOn(1, 48, juce::uint8(103)), 17);
+                if (i == 130) {
+                    set(p, IDs::dspFxParam2, 50);
+                    midi.addEvent(juce::MidiMessage::noteOff(1, 48), 0);
+                }
+                if (i == 270)
+                    set(p, IDs::cloudsOn, initiallyOn ? 0.f : 1.f);
+                p.processBlock(audio, midi);
+                if (i >= 160 && i < 270)
+                    peakBefore = std::max(peakBefore, audio.getMagnitude(0, 256));
+                if (i >= 315)
+                    peakAfter = std::max(peakAfter, audio.getMagnitude(0, 256));
+            }
+            require(peakBefore > .01f && peakAfter > .5f * peakBefore,
+                    "downstream Clouds switch erased recorded board audio");
+            std::cout << "fine " << fine << " clouds initially " << initiallyOn
+                      << " replay before " << peakBefore << " after " << peakAfter << '\n';
+        }
+}
 void release() {
     P p;
     prepare(p, 48000, 8, .35f, true, true);
@@ -235,6 +269,7 @@ int main() {
             compare(rate, 8, false, true);
             std::cout << rate << " master, stereo and partitions passed\n";
         }
+        cloudsOwnership();
         switching();
         std::cout
             << "Both oscillator modes, six filter configurations and repeated bypass passed\n";

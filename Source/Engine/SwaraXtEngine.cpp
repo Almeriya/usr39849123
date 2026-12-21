@@ -444,12 +444,19 @@ void SwaraXtEngine::updateBoardAtBlockBoundary() noexcept
     constexpr int ramp = 120; // Approximately 3ms each side, native-rate invariant.
     if (boardFadePhase_ == BoardFadePhase::switchPending)
     {
+        // A Clouds-only handoff moves the master across SRC. The native
+        // board still owns its delay line, loop and reconstruction history.
+        const bool keepLegacy = !activeFx_.fine && !requestedFx_.fine
+            && activeFx_.post != requestedFx_.post && activeBoard_.sameTopology(requestedBoard_);
         desktopFx_.change(activeFx_.post, requestedFx_.post, masterGainTarget_);
         activeFx_ = requestedFx_;
         configureClouds();
         activeBoard_ = requestedBoard_;
-        boardProcessor_.reset(activeBoard_.effect);
-        postDacFilter_.reset();
+        if (!keepLegacy)
+        {
+            boardProcessor_.reset(activeBoard_.effect);
+            postDacFilter_.reset();
+        }
         boardFadePhase_ = BoardFadePhase::fadeIn;
         boardFadeRemaining_ = ramp;
         boardGainIncrement_ = 1.0f / static_cast<float>(ramp);
