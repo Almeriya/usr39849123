@@ -1,0 +1,170 @@
+# SPDX-FileCopyrightText: 2026 MontroneDSP
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: macOS Pro 1.5.0 full qualification
+run-name: SWARA XT Pro 1.5.0 macOS ${{ github.sha }}
+on:
+  push:
+    branches: [feature/pro-mac150-qualification]
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full reviewed Pro commit SHA matching the selected main revision
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swaraxt-pro150-macos-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  REVIEWED_SHA: ${{ inputs.source_sha || github.sha }}
+  PYTHONDONTWRITEBYTECODE: '1'
+  SWARAXT_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+
+jobs:
+  source:
+    if: github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false && (github.event_name == 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Admit the exact reviewed Pro source
+        run: python3 -B scripts/macos/pro_source_profile_150.py "$REVIEWED_SHA"
+
+  universal:
+    needs: source
+    runs-on: macos-15
+    timeout-minutes: 200
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned CMake and Ninja
+        run: |
+          python3 -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+      - name: Build and verify Universal AU, VST3 and Standalone
+        run: |
+          python3 -B scripts/macos/pro_ci_150.py universal --arch arm64 \
+            --source-sha "$REVIEWED_SHA" --root "$RUNNER_TEMP/pro-mac"
+      - name: Scan allowed evidence for credentials
+        if: '!cancelled()'
+        id: scan
+        env:
+          SWARA_UPLOAD_PATHS: |
+            ${{ runner.temp }}/pro-mac/*.log
+            ${{ runner.temp }}/pro-mac/report.json
+            ${{ runner.temp }}/pro-mac/universal-bundles.tar.gz
+        run: |
+          python3 -B scripts/macos/artifact_policy.py
+          { printf "paths<<EOF\n%s\nEOF\n" "$SWARA_UPLOAD_PATHS"; } >> "$GITHUB_OUTPUT"
+      - name: Upload Universal qualification evidence
+        if: '!cancelled() && steps.scan.outcome == ''success'''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pro-mac-evidence-universal-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.scan.outputs.paths }}
+          if-no-files-found: error
+
+  native:
+    name: ${{ matrix.target.arch }} ${{ matrix.profile }}
+    needs: universal
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+        profile: [Release, Debug, asan-ubsan, tsan]
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+      TARGET_ARCH: ${{ matrix.target.arch }}
+      NATIVE_PROFILE: ${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Install pinned CMake and Ninja
+        run: |
+          python3 -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.profile == 'Release'
+        with:
+          name: pro-mac-evidence-universal-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pro-universal
+      - name: Run native qualification
+        shell: bash
+        run: |
+          args=()
+          if [[ "$NATIVE_PROFILE" == Release ]]; then
+            args+=(--candidate "$RUNNER_TEMP/pro-universal")
+          fi
+          python3 -B scripts/macos/pro_ci_150.py tests --arch "$TARGET_ARCH" \
+            --profile "$NATIVE_PROFILE" --source-sha "$REVIEWED_SHA" \
+            --root "$RUNNER_TEMP/pro-mac" "${args[@]}"
+      - name: Scan allowed evidence for credentials
+        if: '!cancelled()'
+        id: scan
+        env:
+          SWARA_UPLOAD_PATHS: |
+            ${{ runner.temp }}/pro-mac/*.log
+            ${{ runner.temp }}/pro-mac/*.xml
+            ${{ runner.temp }}/pro-mac/*.json
+            ${{ runner.temp }}/pro-mac/*.png
+            ${{ runner.temp }}/pro-mac/owned-login-*/*.log
+            ${{ runner.temp }}/pro-mac/owned-login-*/cleanup.json
+        run: |
+          python3 -B scripts/macos/artifact_policy.py
+          { printf "paths<<EOF\n%s\nEOF\n" "$SWARA_UPLOAD_PATHS"; } >> "$GITHUB_OUTPUT"
+      - name: Upload native qualification evidence
+        if: '!cancelled() && steps.scan.outcome == ''success'''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pro-mac-evidence-${{ matrix.target.arch }}-${{ matrix.profile }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ steps.scan.outputs.paths }}
+          if-no-files-found: error
+
+  qualification:
+    if: always() && github.repository == 'Almeriya/usr39849123' && github.event.repository.private == false
+    needs: [source, universal, native]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      SOURCE_RESULT: ${{ needs.source.result }}
+      UNIVERSAL_RESULT: ${{ needs.universal.result }}
+      NATIVE_RESULT: ${{ needs.native.result }}
+    steps:
+      - name: Require all qualification jobs
+        run: |
+          test "$SOURCE_RESULT" = success
+          test "$UNIVERSAL_RESULT" = success
+          test "$NATIVE_RESULT" = success
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: pro-mac-evidence-*-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pro-evidence
+      - name: Verify evidence belongs to this source and run
+        run: |
+          python3 -B scripts/macos/pro_ci_150.py gate --source-sha "$REVIEWED_SHA" \
+            --root "$RUNNER_TEMP/pro-evidence"
