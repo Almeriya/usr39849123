@@ -186,13 +186,32 @@ void testEditor()
             set(p,IDs::dspFxProgram,9);
             const auto suffix=juce::String(int(skin))+"-"+juce::String(int(size));
             snapshot(editor,"board-"+suffix);
-            set(p,IDs::dspFxProgram,8);set(p,IDs::fxRenderer,1);
+            set(p,IDs::dspFxProgram,8);
+            set(p,IDs::fxRenderer,1);
+            auto& renderer = panel.rendererForTests();
+            require(renderer.selectedIndex() == 1, "renderer reflects host automation");
+            renderer.option(0).setToggleState(true, juce::sendNotificationSync);
+            require(getParameterInt(p.getApvts(), IDs::fxRenderer) == 0,
+                    "Legacy segment writes the existing renderer parameter");
+            renderer.option(1).setToggleState(true, juce::sendNotificationSync);
+            require(getParameterInt(p.getApvts(), IDs::fxRenderer) == 1,
+                    "Fine segment writes the existing renderer parameter");
             snapshot(editor,"fine-"+suffix);
-            panel.showClouds(true);editor.setBoardEditorViewForTests(true);
-            require(!panel.control1().isVisible() && !panel.control2().isVisible(),"isolated Clouds page");
+
+            auto& main = editor.mainPanelForTests();
+            auto& workspace = main.fxSubviewForTests();
+            const auto beforeNavigation = values(p);
+            workspace.option(1).setToggleState(true, juce::sendNotificationSync);
+            require(panel.showingClouds() && !panel.control1().isVisible() && !panel.control2().isVisible(),
+                    "Clouds tab isolates its controls");
+            require(values(p) == beforeNavigation, "opening Clouds leaves audio parameters alone");
             set(p,IDs::cloudsOn,1);
+            require(panel.cloudsEnabledForTests().getToggleState(), "Clouds reflects host automation");
             snapshot(editor,"clouds-"+suffix);
-            panel.showClouds(false);editor.setBoardEditorViewForTests(true);
+            const auto enabled = values(p);
+            workspace.option(0).setToggleState(true, juce::sendNotificationSync);
+            require(!panel.showingClouds() && values(p) == enabled,
+                    "returning to Board preserves the running Clouds settings");
             set(p,IDs::cloudsOn,0);set(p,IDs::fxRenderer,0);
         }
     }

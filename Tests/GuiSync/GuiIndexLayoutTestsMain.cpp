@@ -4,6 +4,7 @@
 
 #include <JuceHeader.h>
 
+#include "Ui/SwaraXtBoardPanel.h"
 #include "Plugin/PluginEditor.h"
 #include "Plugin/PluginProcessor.h"
 #include "Plugin/SwaraXtParameterLayout.h"
@@ -62,24 +63,106 @@ void checkLayout(SwaraXtAudioProcessorEditor& editor, const char* label)
         expect(hasPositiveArea(editor.lfoRateKnobForTests(bank)), named(rate));
         expect(hasPositiveArea(editor.lfoAttackKnobForTests(bank)), named(attack));
     }
+    // The bottom controls and both pairs of displays share a baseline in the two side columns.
+    const auto traceRow = [&](juce::Component& knob, bool lfo)
+    {
+        juce::Rectangle<int> row;
+        int count = 0;
+        for (auto* child : knob.getParentComponent()->getChildren())
+        {
+            if (lfo ? dynamic_cast<swaraxt::ui::LfoTrace*>(child) == nullptr
+                    : dynamic_cast<swaraxt::ui::EnvelopeTrace*>(child) == nullptr)
+                continue;
+            const auto bounds = child->getBounds();
+            expect(!bounds.isEmpty() && bounds.getY() >= knob.getBottom() + 8,
+                   named("display clears the lower value boxes"));
+            expect(row.isEmpty() || (row.getY() == bounds.getY() && row.getHeight() == bounds.getHeight()
+                                     && !row.intersects(bounds)), named("paired displays fit side by side"));
+            row = row.getUnion(bounds);
+            ++count;
+        }
+        expect(count == 2, named("both modulation displays present"));
+        return editor.getLocalArea(knob.getParentComponent(), row);
+    };
+    const auto lfoRow = traceRow(editor.lfoRateKnobForTests(1), true);
+    const auto envRow = traceRow(editor.envelopeKnobForTests(7), false);
+    expect(lfoRow.getY() == envRow.getY() && lfoRow.getBottom() == envRow.getBottom(),
+           named("LFO and ADSR traces align"));
+    for (int bank = 0; bank < 2; ++bank)
+    {
+        const auto& wave = editor.lfoWaveComboForTests(bank);
+        const auto& timing = editor.lfoSyncComboForTests(bank);
+        expect(wave.getY() >= swaraxt::ui::Layout::selectorLabelHeight + 2
+               && wave.getParentComponent()->getBottom() < timing.getParentComponent()->getY()
+               && timing.getParentComponent()->getBottom() == editor.lfoRateKnobForTests(bank).getBottom(),
+               named("LFO waveform, timing and value boxes have distinct rows"));
+    }
     expect(hasPositiveArea(editor.filterKeyTrackForTests()), named("filter key adjacent"));
     auto& panel = editor.mainPanelForTests();
-    const auto& model = panel.filterModelForTests();
-    const auto& quality = panel.filterQualityForTests();
-    const auto& qualifier = panel.filterQualityLabelForTests();
-    const auto& details = panel.dualSvfViewButtonForTests();
-    expect(hasPositiveArea(quality) && !quality.getBounds().intersects(model.getBounds())
-        && !quality.getBounds().intersects(qualifier.getBounds())
-        && !quality.getBounds().intersects(details.getBounds())
-        && !model.getBounds().intersects(qualifier.getBounds()),
-        named("filter model, quality and details share the header without overlap"));
-    auto& oscillator = panel.oscillatorForTests(0);
-    const auto* hd = oscillator.findChildWithID(swaraxt::IDs::synthesisHd);
-    expect(hd != nullptr && hd->isVisible() && oscillator.getLocalBounds().contains(hd->getBounds())
-        && hd->getBottom() <= 22 && hd->getX() >= oscillator.getWidth() / 2,
-        named("HD fits within the OSC 1 header"));
-    expect(editor.mainPanelForTests().oscillatorForTests(1).findChildWithID(swaraxt::IDs::synthesisHd) == nullptr,
-           named("OSC 2 has no duplicate HD control"));
+    auto& model = panel.filterModelForTests();
+    auto& quality = panel.filterQualityForTests();
+    auto& qualifier = panel.filterQualityLabelForTests();
+    auto& details = panel.dualSvfViewButtonForTests();
+    auto& engine = panel.synthesisForTests();
+    const auto* global = engine.getParentComponent();
+    const auto& keyTrack = panel.filterKeyTrackForTests();
+    const auto* filterBody = keyTrack.getParentComponent();
+    expect(filterBody != nullptr && model.getParentComponent() == filterBody
+           && details.getParentComponent() == filterBody && hasPositiveArea(model) && hasPositiveArea(details)
+           && filterBody->getLocalBounds().contains(model.getBounds().getUnion(details.getBounds()))
+           && model.getRight() < details.getX() && model.getY() == details.getY()
+           && model.getBottom() == details.getBottom() && model.getY() >= keyTrack.getBottom() + 4
+           && model.getHeight() <= 16 && model.getWidth() + details.getWidth() < filterBody->getWidth() - 60,
+           named("compact filter model and setup row clears the value boxes"));
+    expect(hasPositiveArea(quality) && hasPositiveArea(engine) && global != nullptr
+           && global == quality.getParentComponent()
+           && global->getLocalBounds().contains(engine.getBounds())
+           && global->getLocalBounds().contains(quality.getBounds())
+           && !quality.getBounds().intersects(engine.getBounds())
+           && !quality.getBounds().intersects(qualifier.getBounds())
+           && quality.getY() > engine.getBottom(),
+           named("Global engine and quality controls fit without overlap"));
+    const auto labelFont = qualifier.getLookAndFeel().getLabelFont(qualifier);
+    expect(juce::GlyphArrangement::getStringWidthInt(labelFont, qualifier.getText()) <= qualifier.getWidth(),
+           named("quality label fits for the selected filter model"));
+    const auto fits = [](juce::TextButton& button, const juce::String& text)
+    {
+        const auto font = button.getLookAndFeel().getTextButtonFont(button, button.getHeight());
+        return juce::GlyphArrangement::getStringWidthInt(font, text) <= button.getWidth() - 6;
+    };
+    for (auto* button : { &model.option(0), &model.option(1), &details })
+        expect(fits(*button, button->getButtonText()), named("filter controls fit their labels"));
+    auto& voice = panel.voiceForTests();
+    auto& tuning = panel.inputTuningForTests();
+    const auto voiceArea = global->getLocalArea(&voice, voice.getLocalBounds());
+    const auto tuningArea = global->getLocalArea(&tuning, tuning.getLocalBounds());
+    expect(voice.isVisible() && tuning.isVisible()
+           && voiceArea.getX() == engine.getX() && voiceArea.getWidth() == engine.getWidth()
+           && tuningArea.getX() == quality.getX() && tuningArea.getWidth() == quality.getWidth()
+           && voiceArea.getBottom() < tuningArea.getY() && tuningArea.getBottom() < engine.getY()
+           && voiceArea.getHeight() <= 16 && tuningArea.getHeight() == voiceArea.getHeight()
+           && engine.getHeight() == voiceArea.getHeight() && quality.getHeight() == voiceArea.getHeight()
+           && qualifier.getRight() <= quality.getX(),
+           named("Global settings use aligned compact rows with separate labels"));
+    for (auto* strip : { &voice, &tuning })
+        for (int i = 0; i < (strip == &voice ? 2 : 3); ++i)
+        {
+            auto& option = strip->buttonForTests(i);
+            expect(fits(option, option.getButtonText()), named("voice and input labels fit"));
+        }
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& option = engine.buttonForTests(i);
+        expect(fits(option, option.getButtonText()), named("both engine labels fit"));
+    }
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& option = quality.buttonForTests(i);
+        expect(fits(option, option.getButtonText()), named("quality label fits"));
+    }
+    for (int osc : {0, 1})
+        expect(panel.oscillatorForTests(osc).findChildWithID(swaraxt::IDs::synthesisHd) == nullptr,
+               named("no oscillator-local engine control"));
 }
 
 void captureIntegrationViews(SwaraXtAudioProcessorEditor& editor, SwaraXtAudioProcessor& processor)
@@ -90,7 +173,7 @@ void captureIntegrationViews(SwaraXtAudioProcessorEditor& editor, SwaraXtAudioPr
         return;
     const juce::File directory(path);
     expect(directory.createDirectory().wasOk(), "external GUI evidence directory");
-    const auto snapshot = [&](const juce::String& name, float scale = 1.0f) {
+    const auto snapshot = [&](const juce::String& name, float scale = 2.0f) {
         const auto image = editor.createComponentSnapshot(editor.getLocalBounds(), true, scale);
         auto stream = directory.getChildFile(name + ".png").createOutputStream();
         expect(image.isValid() && stream != nullptr && juce::PNGImageFormat().writeImageToStream(image, *stream),
@@ -125,7 +208,33 @@ void captureIntegrationViews(SwaraXtAudioProcessorEditor& editor, SwaraXtAudioPr
             editor.setModuleViewsForTests(false, false);
             fx->setValueNotifyingHost(fx->convertTo0to1(15));
             editor.setBoardEditorViewForTests(true);
+            expect(!main.synthesisForTests().isVisible() && !main.filterQualityForTests().isVisible()
+                       && !main.voiceForTests().isVisible()
+                       && !main.inputTuningForTests().isVisible(),
+                   "FX view hides Global selectors");
             snapshot(name + "-fx-looper");
+            auto& board = editor.boardPanelForTests();
+            auto& header = main.fxSubviewForTests();
+            auto& lock = main.fxLockForTests();
+            auto& workspace = main.fxWorkspaceForTests();
+            expect(header.isVisible() && lock.isVisible() && workspace.isVisible()
+                   && !header.getBounds().intersects(lock.getBounds())
+                   && !header.getBounds().intersects(workspace.getBounds())
+                   && !lock.getBounds().intersects(workspace.getBounds()),
+                   "FX tabs, lock and Global return have separate hit areas");
+            processor.setFxLocked(true);
+            editor.refreshExperimentalSvfForTests();
+            expect(lock.getToggleState() && lock.getButtonText() == "FX LOCKED",
+                   "accepted FX Lock is visible in Board");
+            snapshot(name + "-fx-lock");
+            header.option(1).setToggleState(true, juce::sendNotificationSync);
+            expect(board.showingClouds() && lock.getToggleState() && lock.getButtonText() == "FX LOCKED",
+                   "Clouds keeps the FX Lock visible");
+            snapshot(name + "-clouds-locked");
+            header.option(0).setToggleState(true, juce::sendNotificationSync);
+            expect(!board.showingClouds(), "Board tab restores the board view");
+            processor.setFxLocked(false);
+            editor.refreshExperimentalSvfForTests();
         }
 
     expect(SkinColourOverride::file().replaceWithText("knob_active = #a2edbc\ndisplay_background = #11211c\n"),
@@ -133,6 +242,7 @@ void captureIntegrationViews(SwaraXtAudioProcessorEditor& editor, SwaraXtAudioPr
     editor.setSkinForTests(SkinId::jungle);
     editor.setDecorationForTests(DecorationId::pcbTrace);
     editor.setManufacturerMarkForTests(ManufacturerMark::stone);
+    expect(editor.manufacturerMarkForTests() == ManufacturerMark::stone, "custom colours preserve the selected mark");
     expect(SkinColourOverride::active(), "custom palette active");
     snapshot("custom-colours-decoration-mark-2x", 2.0f);
     SkinColourOverride::clear();
@@ -145,17 +255,23 @@ int main()
     juce::ScopedJuceInitialiser_GUI juce;
     SwaraXtAudioProcessor processor;
     processor.prepareToPlay(48000.0, 64);
+    using namespace swaraxt::ui;
+    {
+        SwaraXtAudioProcessorEditor freshEditor(processor);
+        expect(SkinRegistry::active().id == SkinId::midnightGold, "fresh editor opens in Midnight Gold");
+    }
+    UiPreferences::save(SkinId::pastel, DecorationId::legacy, GuiSize::medium);
     SwaraXtAudioProcessorEditor editor(processor);
+    expect(SkinRegistry::active().id == SkinId::pastel, "saved Pastel choice overrides the default");
     editor.setVisible(true);
 
-    auto* hd = dynamic_cast<juce::TextButton*>(
-        editor.mainPanelForTests().oscillatorForTests(0).findChildWithID(swaraxt::IDs::synthesisHd));
+    auto* hd = &editor.mainPanelForTests().synthesisButtonForTests();
     auto* synthesis = processor.getApvts().getParameter(swaraxt::IDs::synthesisHd);
     if (hd != nullptr && synthesis != nullptr)
     {
         synthesis->setValueNotifyingHost(1.0f);
         expect(hd->getToggleState(), "new HD control reflects admitted parameter");
-        hd->setToggleState(false, juce::sendNotificationSync);
+        editor.mainPanelForTests().synthesisForTests().option(0).setToggleState(true, juce::sendNotificationSync);
         expect(synthesis->getValue() == 0.0f, "HD control still uses the original parameter attachment");
     }
     checkLayout(editor, "default");
@@ -174,6 +290,10 @@ int main()
     processor.getStateInformation(state);
     processor.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
     checkLayout(editor, "restore");
+
+    processor.setExperimentalSvfEnabled(true);
+    editor.refreshExperimentalSvfForTests();
+    checkLayout(editor, "Dual with Global visible");
 
     captureIntegrationViews(editor, processor);
     std::printf("GUI index layout failures=%d\n", gFailures);
