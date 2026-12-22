@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Native macOS qualification for the reviewed SWARA XT Pro 1.5.0 tree."""
 import argparse
+from importlib.metadata import version as package_version
 import json
 import os
 from pathlib import Path
@@ -118,10 +119,13 @@ class ProCampaign(Campaign):
         require(self.report['macos_version'].startswith('15.') and
                 self.report['xcode_version'].splitlines()[0] == 'Xcode 16.4',
                 'macOS 15 and Xcode 16.4 are required')
-        for tool, version in (('cmake', 'cmake version 3.31.6'), ('ninja', '1.11.1')):
+        frontends = (('cmake', '3.31.6', 'cmake version 3.31.6'),
+                     ('ninja', '1.11.1.4', '1.11.1.git.kitware.jobserver-1'))
+        for tool, wheel, executable_version in frontends:
             actual = output(tool, '--version')
-            require(actual.splitlines()[0] == version, 'Unexpected build frontend: ' + tool)
             self.report[tool + '_version'] = actual
+            require(package_version(tool) == wheel and actual.splitlines()[0] == executable_version,
+                    f'Unexpected build frontend: {tool} {actual}')
         self.save()
 
     def dependencies(self, source, label):

@@ -226,11 +226,14 @@ void selectionMatrix()
     }
     auto* midiChannel = processor.getApvts().getRawParameterValue(swaraxt::IDs::midiChannel);
     const float originalChannel = midiChannel->load();
-    for (int id = 400; id <= 416; ++id)
+    for (int channel = 0; channel <= 16; ++channel)
     {
-        menuAction(id);
-        expect(midiChannel->load() == originalChannel, "retired menu IDs cannot change the host MIDI channel");
+        menuAction(400 + channel);
+        expect(midiChannel->load() == static_cast<float>(channel),
+               "Pro MIDI Channel menu updates the host parameter");
     }
+    menuAction(400 + static_cast<int>(originalChannel));
+    expect(midiChannel->load() == originalChannel, "Pro MIDI Channel menu restores the original channel");
     const auto originalQuality = processor.filterQuality();
     for (const auto& item : { std::pair<int, swaraxt::FilterQuality>{ 301, swaraxt::FilterQuality::high },
                              { 302, swaraxt::FilterQuality::normal }, { 303, swaraxt::FilterQuality::eco } })

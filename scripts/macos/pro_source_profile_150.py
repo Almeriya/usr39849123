@@ -18,6 +18,7 @@ REFERENCE_SHA = '5b8339711a1fa7bac019c61d5daba52002c2b18b'
 REFERENCE_TREE = 'be38d888dc6ca684be4e69217b38bdfc89ca08ea'
 SHRUTHI_SHA = '56bfe78a27cd7430ab4531439d4efc2834353b17'
 AVRLIB_SHA = 'af7266e5b48ae20c0f83d4352c75c1068545cffc'
+REVIEWED_TEST_BLOBS = {'Tests/GuiSync/DualSvfGuiTestsMain.cpp': 'f5a41468d180e26d1ab751c27b0525ab0a949533'}
 QUALIFICATION_PATHS = {
     '.github/workflows/macos-pro-qualification.yml',
     'BUILDING.md',
@@ -46,8 +47,12 @@ def admit(source, checkout):
     subprocess.run(['git', '-C', source, 'merge-base', '--is-ancestor', PRODUCT_SHA, checkout],
                    check=True, timeout=60)
     paths = git(source, 'diff', '--no-renames', '--name-only', '-z', PRODUCT_SHA, checkout)
-    unexpected = set(filter(None, paths.split('\0'))) - QUALIFICATION_PATHS
+    changed = set(filter(None, paths.split('\0')))
+    unexpected = changed - QUALIFICATION_PATHS - REVIEWED_TEST_BLOBS.keys()
     require(not unexpected, 'Product tree differs from the reviewed Pro tree: ' + ', '.join(sorted(unexpected)))
+    for path in changed & REVIEWED_TEST_BLOBS.keys():
+        require(git(source, 'rev-parse', checkout + ':' + path) == REVIEWED_TEST_BLOBS[path],
+                'Reviewed Pro regression test differs: ' + path)
     return {'version': VERSION, 'checkout': checkout, 'product': PRODUCT_SHA, 'product_tree': PRODUCT_TREE,
             'reference': REFERENCE_SHA, 'reference_tree': REFERENCE_TREE, 'juce': JUCE_SHA,
             'shruthi': SHRUTHI_SHA, 'avrlib': AVRLIB_SHA}
