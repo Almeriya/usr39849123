@@ -116,21 +116,22 @@ MainPanel::MainPanel()
     synthesis_.option(1).setComponentID(IDs::synthesisHd);
     filterQualityLabel_.setTitle("Classic filter quality");
     filterQualityLabel_.setTooltip("Processing quality used by Classic IR3109");
-    perfModule_.addChildComponent(spaceButton_);
+    perfModule_.addChildComponent(fxSubview_);
+    fxSubview_.setOptionHelp(0, "Show board effects controls");
+    fxSubview_.setOptionHelp(1, "Show Clouds stereo reverb controls");
+    fxSubview_.onSelect = [this](int index) { boardView_->showClouds(index == 1); };
     perfModule_.addChildComponent(fxLockButton_);
-    spaceButton_.getProperties().set("swaraxtSecondaryAction", true);
-    spaceButton_.onClick = [this] {
-        boardView_->showClouds(!boardView_->showingClouds());
-        setBoardEditorView(true);
-    };
+    fxLockButton_.getProperties().set("swaraxtCompactAction", true);
     fxLockButton_.setTitle("FX Lock");
     fxLockButton_.setTooltip("Keep board and Clouds settings during preset recall");
     fxLockButton_.setClickingTogglesState(true);
     fxLockButton_.onClick = [this] {
-        if (processor_) processor_->setFxLocked(fxLockButton_.getToggleState());
+        if (processor_ == nullptr) return;
+        processor_->setFxLocked(fxLockButton_.getToggleState());
+        refreshExperimentalSvf();
     };
     perfModule_.addAndMakeVisible(boardViewButton_);
-    boardViewButton_.getProperties().set("swaraxtSecondaryAction", true);
+    boardViewButton_.getProperties().set("swaraxtCompactAction", true);
     boardViewButton_.setTooltip("Effects after the selected filter");
     perfModule_.body().addChildComponent(*boardView_);
     boardViewButton_.onClick = [this] { setBoardEditorView(!showingBoard_); };
@@ -289,7 +290,7 @@ void MainPanel::lookAndFeelChanged()
                              Palette::skin().secondaryText);
     seqViewButton_.setColour(juce::TextButton::textColourOnId,
                              Palette::skin().primaryText);
-    for (auto* button : { &boardViewButton_, &dualSvfViewButton_ })
+    for (auto* button : { &boardViewButton_, &dualSvfViewButton_, &fxLockButton_ })
     {
         button->setColour(juce::TextButton::textColourOffId, Palette::skin().primaryText.withAlpha(0.84f));
         button->setColour(juce::TextButton::textColourOnId, Palette::skin().primaryText);
@@ -299,7 +300,9 @@ void MainPanel::lookAndFeelChanged()
 void MainPanel::refreshExperimentalSvf()
 {
     if (processor_ == nullptr) return;
-    fxLockButton_.setToggleState(processor_->fxLocked(), juce::dontSendNotification);
+    const bool fxLocked = processor_->fxLocked();
+    fxLockButton_.setToggleState(fxLocked, juce::dontSendNotification);
+    fxLockButton_.setButtonText(fxLocked ? "FX LOCKED" : "FX LOCK");
     const auto requested = processor_->experimentalSvfSelection();
     const auto quality = std::find(filterQualities.begin(), filterQualities.end(), processor_->filterQuality());
     filterQuality_.setSelectedIndex(static_cast<int>(quality - filterQualities.begin()));
@@ -328,10 +331,9 @@ void MainPanel::setDualSvfView(bool visible)
 void MainPanel::setBoardEditorView(bool visible)
 {
     showingBoard_ = visible;
-    const bool space = boardView_->showingClouds();
-    perfModule_.setTitle(visible ? (space ? "CLOUDS" : "FX") : "GLOBAL");
-    spaceButton_.setButtonText(space ? "FX BOARD" : "CLOUDS");
-    spaceButton_.setVisible(visible);
+    perfModule_.setTitle(visible ? "FX" : "GLOBAL");
+    fxSubview_.setSelectedIndex(boardView_->showingClouds() ? 1 : 0);
+    fxSubview_.setVisible(visible);
     fxLockButton_.setVisible(visible);
     boardViewButton_.setButtonText(visible ? "GLOBAL" : "FX");
     boardViewButton_.setTooltip(visible ? "Return to Global controls" : "Effects after the selected filter");
@@ -486,10 +488,12 @@ void MainPanel::reflow()
     filter.removeFromBottom(5);
     filterModel_.setBounds(modelRow.removeFromLeft(modelWidth));
     dualSvfViewButton_.setBounds(modelRow.removeFromRight(setupWidth));
-    spaceButton_.setBounds(10, 1, 78, 18);
-    fxLockButton_.setBounds(196, 1, 47, 18);
-    boardViewButton_.setBounds(247, 1, 60, 18);
-    perfModule_.setPrimaryActionBounds(boardViewButton_.getBounds());
+    fxSubview_.setBounds(5, 1, 118, 20);
+    fxLockButton_.setBounds(194, 1, 58, 20);
+    boardViewButton_.setBounds(256, 1, 57, 20);
+    perfModule_.setPrimaryActionBounds(
+        showingBoard_ ? fxLockButton_.getBounds().getUnion(boardViewButton_.getBounds()) : boardViewButton_.getBounds(),
+        showingBoard_ ? fxSubview_.getBounds() : juce::Rectangle<int> {});
     layoutRow(filter, { knobs_[kFilterCutoff].get(), knobs_[kFilterResonance].get(),
                         knobs_[kFilterEnv].get(), knobs_[kFilterKey].get(),
                         knobs_[kFilterLfo].get() }, 3);

@@ -13,6 +13,8 @@ public:
     bool showingClouds() const noexcept { return space_; }
     void lookAndFeelChanged() override;
     juce::ComboBox& fxCombo() noexcept { return fx_.combo(); }
+    SvfSegments& rendererForTests() noexcept { return renderer_; }
+    juce::TextButton& cloudsEnabledForTests() noexcept { return on_; }
     SwaraXtKnob& control1() noexcept { return control1_; }
     SwaraXtKnob& control2() noexcept { return control2_; }
     juce::ToggleButton& replayButton() noexcept { return replay_; }
@@ -20,7 +22,7 @@ private:
     void comboBoxChanged(juce::ComboBox*) override;
     void refreshContext();
     bool space_ = false;
-    SvfSegments renderer_ { "Board renderer", { "LEGACY", "FINE" } };
+    SvfSegments renderer_ { "FX Renderer", { "LEGACY", "FINE" }, SvfSegments::Style::compact };
     juce::TextButton on_ { "OFF" };
     SwaraXtKnob mix_ { "MIX" }, decay_ { "DECAY" }, damp_ { "DAMP" };
     SwaraXtSelector fx_ { "FX", {} };

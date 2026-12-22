@@ -28,22 +28,28 @@ constexpr float dividerThickness = 1.5f;
 inline void paintSplitDivider(juce::Graphics& g,
                                float availableWidth,
                                juce::Rectangle<float> titleBounds,
-                               juce::Rectangle<float> actionBounds = {})
+                               juce::Rectangle<float> actionBounds = {},
+                               juce::Rectangle<float> leadingActionBounds = {})
 {
     const float y = titleBounds.getCentreY();
     g.setColour(Palette::skin().moduleHeaderBackground);
     g.fillRoundedRectangle(titleBounds, 5.0f);
 
-    std::array<juce::Range<float>, 2> exclusions {
+    const auto actionExclusion = [availableWidth](juce::Rectangle<float> bounds) {
+        return bounds.isEmpty()
+            ? juce::Range<float> { availableWidth, availableWidth }
+            : juce::Range<float> { bounds.getX() - dividerActionGap,
+                                   bounds.getRight() + dividerActionGap };
+    };
+    std::array<juce::Range<float>, 3> exclusions {
         juce::Range<float> { titleBounds.getX() - dividerTitleGap,
                              titleBounds.getRight() + dividerTitleGap },
-        actionBounds.isEmpty()
-            ? juce::Range<float> { availableWidth, availableWidth }
-            : juce::Range<float> { actionBounds.getX() - dividerActionGap,
-                                   actionBounds.getRight() + dividerActionGap }
+        actionExclusion(actionBounds),
+        actionExclusion(leadingActionBounds)
     };
-    if (exclusions[1].getStart() < exclusions[0].getStart())
-        std::swap(exclusions[0], exclusions[1]);
+    std::sort(exclusions.begin(), exclusions.end(), [](auto left, auto right) {
+        return left.getStart() < right.getStart();
+    });
 
     g.setColour(Palette::line());
     float cursor = 0.0f;
@@ -222,7 +228,7 @@ class SwaraXtModulePanel : public juce::Component {
     void resized() override;
     void lookAndFeelChanged() override;
     void setSecondaryActionBounds(juce::Rectangle<int> bounds);
-    void setPrimaryActionBounds(juce::Rectangle<int> bounds);
+    void setPrimaryActionBounds(juce::Rectangle<int> bounds, juce::Rectangle<int> leadingBounds = {});
     void setSecondaryHeaderVisible(bool visible);
     void setTitle(const juce::String& title) { title_.setText(title, juce::dontSendNotification); resized(); repaint(); }
     void setTitleVisible(bool visible) { title_.setVisible(visible); repaint(); }
@@ -235,7 +241,7 @@ class SwaraXtModulePanel : public juce::Component {
     juce::Label secondaryTitle_;
     juce::Component body_;
     juce::Rectangle<int> secondaryActionBounds_;
-    juce::Rectangle<int> primaryActionBounds_;
+    juce::Rectangle<int> primaryActionBounds_, primaryLeadingActionBounds_;
     int secondaryDividerY_ = 0;
     bool secondaryHeaderVisible_ = true;
 };

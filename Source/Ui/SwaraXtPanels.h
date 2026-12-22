@@ -48,6 +48,9 @@ class MainPanel : public juce::Component {
     juce::TextButton& dualSvfViewButtonForTests() noexcept { return dualSvfViewButton_; }
     bool showingSequencer() const noexcept { return showingSequencer_; }
     std::function<void()> workspaceChanged;
+    SvfSegments& fxSubviewForTests() noexcept { return fxSubview_; }
+    juce::TextButton& fxLockForTests() noexcept { return fxLockButton_; }
+    juce::TextButton& fxWorkspaceForTests() noexcept { return boardViewButton_; }
     BoardPanel& boardPanelForTests() noexcept { return *boardView_; }
     SwaraXtKnob& mixerOutForTests() noexcept { return *knobs_[kMixOut]; }
     void setSequencerHostSyncForTests(bool enabled);
@@ -185,7 +188,8 @@ class MainPanel : public juce::Component {
     LfoTrace lfo1Trace_;
     LfoTrace lfo2Trace_;
     juce::TextButton seqViewButton_ { "SEQ/ARP" };
-    juce::TextButton spaceButton_ { "CLOUDS" }, fxLockButton_ { "FX LOCK" };
+    SvfSegments fxSubview_ { "FX workspace", { "BOARD", "CLOUDS" }, SvfSegments::Style::compact };
+    juce::TextButton fxLockButton_ { "FX LOCK" };
     juce::TextButton boardViewButton_ { "FX" };
     SvfSegments filterModel_ { "Filter model", { "CLASSIC IR3109", "DUAL SVF" }, SvfSegments::Style::compact };
     SvfSegments voice_ { "Voice", { "RETRIG", "LEGATO" }, SvfSegments::Style::compact };
