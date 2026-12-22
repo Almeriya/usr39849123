@@ -265,7 +265,7 @@ bool checkFonts()
     const auto body = lookAndFeel.font(swaraxt::ui::TextRole::aboutBody).getTypefaceName();
     const auto heading = lookAndFeel.font(swaraxt::ui::TextRole::sectionHeader).getTypefaceName();
     std::printf("Body typeface: %s\nHeading typeface: %s\n", body.toRawUTF8(), heading.toRawUTF8());
-    return body.startsWith("Adriatica Next 2P Fit") && heading == "Adriatica Next 2P Fit Cn";
+    return body == "Adriatica Next" && heading == "Adriatica Next Condensed";
 }
 
 }  // namespace

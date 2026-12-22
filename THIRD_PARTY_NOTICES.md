@@ -58,17 +58,14 @@ notice requirements:
 The complete pinned source and notice inventory is authoritative; this table
 is not a replacement for bundled copyright/license files.
 
-## Adriatica Next 2P Fit 2.001
+## Adriatica Next 1.0
 
-- Files: `resources/Fonts/AdriaticaNext2Fit-Medium.ttf` and
-  `resources/Fonts/AdriaticaNext2Fit-CondensedBold.ttf`
-- Faces: Adriatica Next 2P Fit Medium and Adriatica Next 2P Fit Cn Bold,
-  presented as Montrone Sans and Montrone Sans Condensed on the website
-- Source: https://www.montronedsp.com/montronedsp-fonts.css
-- Version: 2.001, letterfit proof
-- Copyright: MontroneDSP (2026), with portions derived from Fira Sans, © The
-  Mozilla Foundation and Telefonica S.A. (2012–2016)
-- Packaging: full WOFF2 faces decoded to TrueType for embedding in JUCE
+- Files: `resources/Fonts/AdriaticaNext-Medium.ttf` and
+  `resources/Fonts/AdriaticaNext-CondensedBold.ttf`
+- Families/styles: Adriatica Next Medium; Adriatica Next Condensed Bold
+- Version: 1.000
+- Copyright: MontroneDSP (2026), with portions derived from Fira Sans,
+  The Mozilla Foundation and Telefonica S.A. (2012--2015)
 - License: SIL Open Font License 1.1, included at `resources/Fonts/OFL-1.1.txt`
 - Usage: embedded SWARA XT GUI typography
 

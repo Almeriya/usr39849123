@@ -335,8 +335,8 @@ void aboutTypography()
            && face == second.font(TextRole::aboutBody).getTypefacePtr()
            && heading == second.font(TextRole::aboutHeading).getTypefacePtr(),
            "editors share the two distinct embedded faces");
-    expect(face != nullptr && face->getName().contains("Adriatica Next")
-           && heading != nullptr && heading->getName().contains("Adriatica Next")
+    expect(face != nullptr && face->getName() == "Adriatica Next"
+           && heading != nullptr && heading->getName() == "Adriatica Next Condensed"
            && face->getNominalGlyphForCodepoint(0x00a9).value_or(0) != 0,
            "embedded body font has a copyright glyph");
 

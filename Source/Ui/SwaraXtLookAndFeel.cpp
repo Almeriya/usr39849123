@@ -11,9 +11,9 @@ namespace swaraxt::ui {
 
 Typography::Typography()
     : medium_(juce::Typeface::createSystemTypefaceFor(
-          BinaryData::AdriaticaNext2FitMedium_ttf, BinaryData::AdriaticaNext2FitMedium_ttfSize)),
+          BinaryData::AdriaticaNextMedium_ttf, BinaryData::AdriaticaNextMedium_ttfSize)),
       condensedBold_(juce::Typeface::createSystemTypefaceFor(
-          BinaryData::AdriaticaNext2FitCondensedBold_ttf, BinaryData::AdriaticaNext2FitCondensedBold_ttfSize))
+          BinaryData::AdriaticaNextCondensedBold_ttf, BinaryData::AdriaticaNextCondensedBold_ttfSize))
 {
     jassert(medium_ != nullptr && condensedBold_ != nullptr);
 }
