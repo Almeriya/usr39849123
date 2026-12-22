@@ -39,7 +39,7 @@ jobs:
 
   universal:
     needs: source
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 200
     env:
       DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
@@ -56,7 +56,7 @@ jobs:
           python3 -m pip install --only-binary :all: --require-hashes -r scripts/macos/requirements-frontend.txt
       - name: Build and verify Universal AU, VST3 and Standalone
         run: |
-          python3 -B scripts/macos/pro_ci_150.py universal --arch arm64 \
+          python3 -B scripts/macos/pro_ci_150.py universal --arch x86_64 \
             --source-sha "$REVIEWED_SHA" --root "$RUNNER_TEMP/pro-mac"
       - name: Scan allowed evidence for credentials
         if: '!cancelled()'

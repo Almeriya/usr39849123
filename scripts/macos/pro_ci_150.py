@@ -22,6 +22,7 @@ from policy import (JUCE_SHA, VST3_CLASSES, digest, files_manifest, owned_path,
 from pro_source_profile_150 import AVRLIB_SHA, REFERENCE_SHA, SHRUTHI_SHA, SOURCE, VERSION, admit, git
 
 ARCHES = ('arm64', 'x86_64')
+UNIVERSAL_BUILDER = 'x86_64'
 PROFILES = ('Release', 'Debug', 'asan-ubsan', 'tsan')
 FORMATS = {'AU': '.component', 'VST3': '.vst3', 'Standalone': '.app'}
 SANITIZER_FLAGS = {
@@ -295,7 +296,7 @@ class ProCampaign(Campaign):
 
 def verify_campaign(directory, source_sha):
     profile = admit(SOURCE, source_sha)
-    expected = {('universal', 'arm64', 'Release')} | {
+    expected = {('universal', UNIVERSAL_BUILDER, 'Release')} | {
         ('tests', arch, config) for arch in ARCHES for config in PROFILES}
     reports = {}
     for path in directory.glob('pro-mac-evidence-*/report.json'):
@@ -319,7 +320,7 @@ def verify_campaign(directory, source_sha):
                 require(report['sanitizer_negative_controls'] == 'PASS', 'Missing sanitizer sensitivity controls')
         reports[key] = report
     require(set(reports) == expected, 'Missing Pro qualification reports')
-    universal = reports[('universal', 'arm64', 'Release')]
+    universal = reports[('universal', UNIVERSAL_BUILDER, 'Release')]
     require(set(universal['bundles']) == set(FORMATS), 'Incomplete Universal product')
     require(all(reports[('tests', arch, 'Release')]['archive_sha256'] == universal['archive_sha256']
                 for arch in ARCHES), 'Native Release hosts tested different Universal products')
@@ -341,7 +342,7 @@ def main():
         return
     require(args.arch in ARCHES and ((args.candidate is not None) == (args.task == 'tests' and args.profile == 'Release')),
             'Invalid Pro matrix arguments')
-    require(args.task != 'universal' or (args.arch, args.profile) == ('arm64', 'Release'), 'Invalid Universal builder')
+    require(args.task != 'universal' or (args.arch, args.profile) == (UNIVERSAL_BUILDER, 'Release'), 'Invalid Universal builder')
 
     def cancelled(signum, _frame):
         raise SystemExit(128 + signum)
