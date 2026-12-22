@@ -8,7 +8,10 @@ BoardPanel::BoardPanel()
 {
     addAndMakeVisible(fx_);
     addAndMakeVisible(renderer_);
+    renderer_.setOptionHelp(0, "Original fixed-point board character.");
+    renderer_.setOptionHelp(1, "Floating-point board with high-definition delays.");
     addChildComponent(on_);
+    on_.getProperties().set("swaraxtCompactAction", true);
     on_.setClickingTogglesState(true);
     on_.setTitle("Clouds stereo reverb");
     on_.setTooltip("Enable Clouds after the board effects");
@@ -80,7 +83,7 @@ void BoardPanel::resized()
     auto choices = area.removeFromLeft(124);
     fx_.setBounds(choices.removeFromTop(35));
     choices.removeFromTop(4);
-    renderer_.setBounds(choices.removeFromTop(23));
+    renderer_.setBounds(choices.removeFromTop(20));
     area.removeFromLeft(6);
     control1_.setBounds(area.removeFromLeft((area.getWidth() - 4) / 2));
     area.removeFromLeft(4);
@@ -92,6 +95,8 @@ void BoardPanel::comboBoxChanged(juce::ComboBox*) { refreshContext(); }
 
 void BoardPanel::lookAndFeelChanged()
 {
+    on_.setColour(juce::TextButton::textColourOffId, Palette::mutedText());
+    on_.setColour(juce::TextButton::textColourOnId, Palette::cream());
     replay_.setColour(juce::ToggleButton::textColourId, Palette::cream());
     replay_.setColour(juce::ToggleButton::tickColourId, Palette::accent());
     replay_.setColour(juce::ToggleButton::tickDisabledColourId, Palette::muted());

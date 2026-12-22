@@ -11,7 +11,7 @@ namespace swaraxt::ui {
 
 class OscillatorPanel : public juce::Component {
  public:
-    OscillatorPanel(const juce::String& title, bool hasDetune, bool hasSynthesisSwitch = false);
+    OscillatorPanel(const juce::String& title, bool hasDetune);
     void attach(juce::AudioProcessorValueTreeState& apvts,
                 const char* modelId,
                 const char* pitchId,
@@ -25,6 +25,7 @@ class OscillatorPanel : public juce::Component {
     bool waveVariationIsRotary() const noexcept;
     bool detuneIsVisible() const noexcept { return detune_.isVisible(); }
     juce::Slider& pitchSlider() noexcept { return pitch_.slider(); }
+    juce::String pitchLabelForTests() const { return pitch_.labelText(); }
     juce::Slider& waveVariationSlider() noexcept { return timbre_.slider(); }
     juce::ComboBox& modelComboForTests() noexcept { return model_.combo(); }
     const juce::ComboBox& modelComboForTests() const noexcept { return model_.combo(); }
@@ -37,12 +38,12 @@ class OscillatorPanel : public juce::Component {
     SwaraXtKnob timbre_;
     SwaraXtKnob detune_;
     bool hasDetune_ = false;
-    std::unique_ptr<juce::TextButton> synthesisButton_;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> synthesisAttachment_;
+    bool linearFm_ = false;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modelAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> pitchAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> timbreAttachment_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> detuneAttachment_;
+    std::unique_ptr<juce::ParameterAttachment> pitchDisplayAttachment_;
 };
 
 }  // namespace swaraxt::ui

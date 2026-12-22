@@ -178,7 +178,7 @@ SkinPalette rossocorsaPalette()
     return p;
 }
 
-SkinId activeSkin = SkinId::pastel;
+SkinId activeSkin = SkinRegistry::defaultSkin;
 
 }  // namespace
 
@@ -634,7 +634,37 @@ void SkinAssetCache::load(const SwaraXtSkin& skin)
                                         ? hexColour(palette.primaryText) : "#9b4f9e")
                 .replace("#d0d0d0", hexColour(palette.primaryText.interpolatedWith(palette.editorBackground, 0.15f)))
                 .replace("#0a0608", hexColour(palette.editorBackground.darker(0.5f)));
-            assets_[i] = parseSvgBytes(svg.toRawUTF8(), static_cast<size_t>(svg.getNumBytesAsUTF8()));
+            if (i == indexOf(AssetRole::companyWordmark) && skin.id == SkinId::pastel)
+            {
+                auto xml = juce::parseXML(svg);
+                if (auto* lockup = xml != nullptr ? xml->getChildByAttribute("id", "lockup") : nullptr)
+                {
+                    if (auto* wordmark = lockup->getChildByAttribute("id", "wordmark"))
+                    {
+                        for (const auto* layer : { "wm-shadow", "wm-outline", "wm-light" })
+                            if (auto* overlay = wordmark->getChildByAttribute("id", layer))
+                                wordmark->removeChildElement(overlay, true);
+                        if (auto* face = wordmark->getChildByAttribute("id", "wm-face"))
+                            if (auto* dsp = face->getChildByAttribute("id", "face-dsp"))
+                                dsp->setAttribute("fill", hexColour(palette.primaryText));
+                    }
+                    if (auto* diamond = lockup->getChildByAttribute("id", "icon-diamond"))
+                    {
+                        constexpr std::array<const char*, 4> names {
+                            "facet-upper-left", "facet-upper-right", "facet-lower-left", "facet-lower-right"
+                        };
+                        constexpr std::array<float, 4> inkMix { 0.15f, 0.35f, 0.58f, 0.92f };
+                        for (size_t j = 0; j < names.size(); ++j)
+                            if (auto* face = diamond->getChildByAttribute("id", names[j]))
+                                face->setAttribute("fill", hexColour(
+                                    palette.moduleHeaderBackground.interpolatedWith(palette.primaryText, inkMix[j])));
+                    }
+                }
+                const auto artwork = xml != nullptr ? xml->toString() : svg;
+                assets_[i] = parseSvgBytes(artwork.toRawUTF8(), static_cast<size_t>(artwork.getNumBytesAsUTF8()));
+            }
+            else
+                assets_[i] = parseSvgBytes(svg.toRawUTF8(), static_cast<size_t>(svg.getNumBytesAsUTF8()));
         }
         else
             assets_[i] = data != nullptr && size > 0
@@ -1025,13 +1055,13 @@ juce::File UiPreferences::userDataDirectory()
 SkinId UiPreferences::loadSkin()
 {
     const auto properties = open();
-    const auto value = properties->getValue("skin", "pastel");
+    const auto value = properties->getValue("skin");
     if (value == "midnight_gold") return SkinId::midnightGold;
     if (value == "neon_cobalt") return SkinId::neonCobalt;
     if (value == "pastel") return SkinId::pastel;
     if (value == "jungle") return SkinId::jungle;
     if (value == "rossocorsa") return SkinId::rossocorsa;
-    return SkinId::pastel;
+    return SkinRegistry::defaultSkin;
 }
 
 DecorationId UiPreferences::loadDecoration()

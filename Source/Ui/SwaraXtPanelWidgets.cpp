@@ -71,6 +71,7 @@ void SwaraXtSelector::resized()
 {
     auto area = getLocalBounds();
     label_.setBounds(area.removeFromTop(Layout::selectorLabelHeight));
+    area.removeFromTop(juce::jlimit(0, 2, area.getHeight() - Layout::selectorHeight));
     combo_.setBounds(area.removeFromTop(Layout::selectorHeight));
     if (area.getHeight() >= Layout::selectorDescriptionHeight)
         description_.setBounds(area.removeFromTop(Layout::selectorDescriptionHeight));
@@ -109,14 +110,15 @@ SwaraXtModulePanel::SwaraXtModulePanel(const juce::String& titleText,
 void SwaraXtModulePanel::paint(juce::Graphics& g)
 {
     const auto paintDivider = [&g, this](const juce::Label& label,
-                                         juce::Rectangle<int> actionBounds = {})
+                                         juce::Rectangle<int> actionBounds = {},
+                                         juce::Rectangle<int> leadingBounds = {})
     {
         if (!label.isVisible() || label.getText().isEmpty())
             return;
         paintSplitDivider(g, static_cast<float>(getWidth()), label.getBounds().toFloat(),
-                          actionBounds.toFloat());
+                          actionBounds.toFloat(), leadingBounds.toFloat());
     };
-    paintDivider(title_, primaryActionBounds_);
+    paintDivider(title_, primaryActionBounds_, primaryLeadingActionBounds_);
     if (secondaryHeaderVisible_)
         paintDivider(secondaryTitle_, secondaryActionBounds_);
 }
@@ -127,9 +129,11 @@ void SwaraXtModulePanel::setSecondaryActionBounds(juce::Rectangle<int> bounds)
     repaint();
 }
 
-void SwaraXtModulePanel::setPrimaryActionBounds(juce::Rectangle<int> bounds)
+void SwaraXtModulePanel::setPrimaryActionBounds(juce::Rectangle<int> bounds,
+                                               juce::Rectangle<int> leadingBounds)
 {
     primaryActionBounds_ = bounds;
+    primaryLeadingActionBounds_ = leadingBounds;
     repaint();
 }
 

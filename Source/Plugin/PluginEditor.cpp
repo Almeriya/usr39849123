@@ -24,7 +24,7 @@ juce::String presetMenuLabel(const SwaraXtAudioProcessor::PresetEntry& entry)
                                  : entry.name + " (" + entry.author + ")";
 }
 
-const juce::Rectangle<float> companyWordmarkBounds { 489.5f, 24.0f, 134.0f, 21.0f };
+const juce::Rectangle<float> companyWordmarkBounds { 490.0f, 18.0f, 132.0f, 26.0f };
 const juce::Rectangle<float> stoneWordmarkBounds { 492.5f, 19.5f, 128.0f, 30.0f };
 const juce::Rectangle<float> presetFrameBounds { 391.0f, 58.0f, 330.0f, 37.0f };
 
@@ -97,6 +97,27 @@ class AboutPanel final : public juce::Component,
           email_("Support: support@montronedsp.com",
                  juce::URL("mailto:support@montronedsp.com"))
     {
+        using namespace swaraxt::ui;
+        setName("About SWARA XT PRO");
+        const juce::StringArray lines {
+            "MontroneDSP", "Author: Andrea Montrone",
+            juce::String::charToString(0x00a9) + " 2026 MontroneDSP", "",
+            "Licensed under the GNU GPL v3 or later.", "",
+            "Contains software derived in part from", "Mutable Instruments Shruthi firmware.", "",
+            "Version: " SWARAXT_VERSION_STRING
+        };
+        setDescription(lines.joinIntoString("\n"));
+        heading_ = singleLineText(lookAndFeel_->font(TextRole::aboutHeading), "SWARA XT PRO",
+                                  { 20.0f, 14.0f, 320.0f, 28.0f }, juce::Justification::centred);
+        const auto font = lookAndFeel_->font(TextRole::aboutBody);
+        float y = 45.0f;
+        for (const auto& line : lines)
+        {
+            if (line.isNotEmpty())
+                body_.addGlyphArrangement(singleLineText(font, line, { 22.0f, y, 316.0f, 17.0f },
+                                                        juce::Justification::centred));
+            y += 17.0f;
+        }
         addAndMakeVisible(email_);
         email_.setFont(lookAndFeel_->font(swaraxt::ui::TextRole::aboutBody), false);
         addAndMakeVisible(close_);
@@ -118,13 +139,9 @@ class AboutPanel final : public juce::Component,
         g.drawRoundedRectangle(bounds.reduced(0.75f), 8.0f, 1.5f);
 
         g.setColour(Palette::skin().displayText);
-        singleLineText(lookAndFeel_->font(TextRole::aboutHeading), "SWARA XT",
-                       { 20.0f, 14.0f, 320.0f, 28.0f }, juce::Justification::centred).draw(g);
-
+        heading_.draw(g);
         g.setColour(Palette::skin().displayText.withAlpha(0.85f));
-        g.setFont(lookAndFeel_->font(swaraxt::ui::TextRole::aboutBody));
-        g.drawFittedText(juce::String::fromUTF8("MontroneDSP\nAuthor: Andrea Montrone\n\xc2\xa9 2026 MontroneDSP\n\nLicensed under the GNU GPL v3 or later.\n\nContains software derived in part from\nMutable Instruments Shruthi firmware.\n\nVersion: " SWARAXT_VERSION_STRING),
-                         22, 45, 316, 174, juce::Justification::centred, 10);
+        body_.draw(g);
     }
 
     void resized() override
@@ -150,6 +167,7 @@ class AboutPanel final : public juce::Component,
     }
 
     std::shared_ptr<swaraxt::ui::SwaraXtLookAndFeel> lookAndFeel_;
+    juce::GlyphArrangement heading_, body_;
     juce::HyperlinkButton email_;
     juce::TextButton close_ { "Close" };
     std::function<void()> closeCallback_;
@@ -190,7 +208,7 @@ SwaraXtAudioProcessorEditor::SwaraXtAudioProcessorEditor(SwaraXtAudioProcessor& 
 
     designSurface_.addAndMakeVisible(aboutBrandButton_);
     aboutBrandButton_.addListener(this);
-    aboutBrandButton_.setTooltip("About Swara XT");
+    aboutBrandButton_.setTooltip("About SWARA XT PRO");
 
     designSurface_.addAndMakeVisible(mainPanel_);
     mainPanel_.toBack();
@@ -319,7 +337,7 @@ void SwaraXtAudioProcessorEditor::paintDesignSurface(juce::Graphics& g)
 
     if (!mainPanel_.showingSequencer())
         if (const auto* lockup = assets_.get(AssetRole::productLockup))
-            lockup->drawWithin(g, productLockupBoundsForTests(),
+            lockup->drawWithin(g, productLockupBounds(),
                                juce::RectanglePlacement::stretchToFit, 1.0f);
 }
 
@@ -945,7 +963,8 @@ void SwaraXtAudioProcessorEditor::setSequenceStepForTests(int step, int note, in
     mainPanel_.setSequenceStepForTests(step, note, event, velocity, value);
 }
 
-juce::Rectangle<float> SwaraXtAudioProcessorEditor::productLockupBoundsForTests() const
+juce::Rectangle<float> SwaraXtAudioProcessorEditor::productLockupBounds() const
 {
-    return swaraxt::ui::ProductLockupGeometry::editorPlacement();
+    const auto centreY = (presetFrameBounds.getBottom() + static_cast<float>(mainPanel_.mixerTop())) * 0.5f;
+    return swaraxt::ui::ProductLockupGeometry::overall().withCentre({ presetFrameBounds.getCentreX(), centreY });
 }
