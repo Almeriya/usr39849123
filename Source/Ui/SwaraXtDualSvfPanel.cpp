@@ -13,16 +13,47 @@ namespace swaraxt::ui {
 namespace {
 class SegmentButton final : public juce::TextButton {
  public:
-    explicit SegmentButton(const juce::String& caption) : juce::TextButton(caption) {}
+    SegmentButton(const juce::String& caption, SvfSegments::Style style)
+        : juce::TextButton(caption), compact_(style == SvfSegments::Style::compact) {}
     void paintButton(juce::Graphics& g, bool over, bool down) override
     {
-        juce::TextButton::paintButton(g, over, down);
+        if (compact_)
+        {
+            const auto ink = Palette::skin().primaryText;
+            const auto bounds = getLocalBounds().toFloat().reduced(1.0f);
+            if (getToggleState() || over || down)
+            {
+                g.setColour(ink.withAlpha(down ? 0.17f : 0.09f));
+                g.fillRoundedRectangle(bounds, 3.0f);
+            }
+            if (getToggleState())
+            {
+                g.setColour(Palette::accent());
+                const auto indicator = bounds.reduced(7.0f, 0.0f);
+                g.fillRect(indicator.getX(), indicator.getBottom() - 1.0f, indicator.getWidth(), 1.0f);
+            }
+            getLookAndFeel().drawButtonText(g, *this, over, down);
+        }
+        else if (isConnectedOnLeft() || isConnectedOnRight())
+        {
+            if (getToggleState() || over || down)
+            {
+                g.setColour(getToggleState() ? Palette::accent() : Palette::skin().hover.withAlpha(0.25f));
+                g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(1.0f), 3.0f);
+            }
+            getLookAndFeel().drawButtonText(g, *this, over, down);
+        }
+        else
+            juce::TextButton::paintButton(g, over, down);
         if (hasKeyboardFocus(false))
         {
             g.setColour(Palette::skin().focus);
             g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(1.5f), 4.0f, 1.5f);
         }
     }
+
+ private:
+    const bool compact_;
 };
 
 constexpr std::array<ShruthiSvf2pMode, 3> modes {
@@ -33,18 +64,22 @@ constexpr std::array<ShruthiSvfDualRouting, 3> routes {
 };
 }
 
-SvfSegments::SvfSegments(const juce::String& name, const juce::StringArray& choices)
+SvfSegments::SvfSegments(const juce::String& name, const juce::StringArray& choices, Style style)
+    : style_(style)
 {
     setName(name);
     for (int i = 0; i < choices.size(); ++i)
     {
-        auto button = std::make_unique<SegmentButton>(choices[i]);
+        auto button = std::make_unique<SegmentButton>(choices[i], style_);
         button->setName(name + ": " + choices[i]);
         button->setTitle(button->getName());
         button->setTooltip(button->getName());
         button->setWantsKeyboardFocus(true);
         button->setClickingTogglesState(true);
         button->setRadioGroupId(1);
+        if (style_ == Style::joined)
+            button->setConnectedEdges((i > 0 ? static_cast<int>(juce::Button::ConnectedOnLeft) : 0)
+                                      | (i + 1 < choices.size() ? static_cast<int>(juce::Button::ConnectedOnRight) : 0));
         button->onClick = [this, i] {
             // JUCE also notifies the radio button that is being switched off.
             if (buttons_[static_cast<size_t>(i)]->getToggleState() && onSelect) onSelect(i);
@@ -55,24 +90,54 @@ SvfSegments::SvfSegments(const juce::String& name, const juce::StringArray& choi
     lookAndFeelChanged();
 }
 
+void SvfSegments::paint(juce::Graphics& g)
+{
+    if (style_ == Style::separate) return;
+    const auto bounds = getLocalBounds().toFloat().reduced(0.5f);
+    if (style_ == Style::joined)
+    {
+        g.setColour(Palette::skin().displayBackground);
+        g.fillRoundedRectangle(bounds, 4.0f);
+    }
+    g.setColour(style_ == Style::compact
+                    ? Palette::skin().primaryText.withAlpha(0.23f)
+                    : Palette::skin().displayBorder);
+    g.drawRoundedRectangle(bounds, 4.0f, 1.0f);
+}
+
 void SvfSegments::resized()
 {
     const int count = static_cast<int>(buttons_.size());
+    const bool joined = style_ != Style::separate;
+    int left = 0;
     for (int i = 0; i < count; ++i)
     {
-        const int left = getWidth() * i / count;
-        const int right = getWidth() * (i + 1) / count;
-        buttons_[static_cast<size_t>(i)]->setBounds(left, 0, right - left - (i + 1 < count ? 3 : 0), getHeight());
+        int right = getWidth() * (i + 1) / count;
+        // Align the three-way Global rows, with room for NORMAL in the middle.
+        if (joined && count == 3 && i < 2)
+            right = getWidth() * (i == 0 ? 30 : 68) / 100;
+        const int gap = !joined && i + 1 < count ? 3 : 0;
+        buttons_[static_cast<size_t>(i)]->setBounds(left, 0, right - left - gap, getHeight());
+        left = right;
     }
 }
 
 void SvfSegments::lookAndFeelChanged()
 {
+    const bool joined = style_ == Style::joined;
     for (auto& button : buttons_)
     {
-        button->setColour(juce::TextButton::textColourOffId, Palette::skin().primaryText);
-        button->setColour(juce::TextButton::textColourOnId, Palette::skin().primaryText);
+        const auto ink = Palette::skin().primaryText;
+        const auto dimmed = style_ == Style::compact ? ink.withAlpha(0.76f) : ink;
+        button->setColour(juce::TextButton::textColourOffId, joined ? Palette::skin().displayText : dimmed);
+        button->setColour(juce::TextButton::textColourOnId, joined ? Palette::accent().contrasting() : ink);
     }
+}
+
+void SvfSegments::setOptionHelp(int index, const juce::String& text)
+{
+    option(index).setTitle(text);
+    option(index).setTooltip(text);
 }
 
 void SvfSegments::setSelectedIndex(int index)
@@ -92,17 +157,17 @@ DualSvfPanel::DualSvfPanel(SwaraXtAudioProcessor& processor) : processor_(proces
 {
     setName("Dual SVF controls");
     setFocusContainerType(juce::Component::FocusContainerType::keyboardFocusContainer);
-    for (auto* label : { &title_, &requested_, &path_, &filter1Title_, &filter2Title_,
+    for (auto* label : { &requested_, &path_, &filter1Title_, &filter2Title_, &control2Title_,
                          &section2Note_ })
     {
         addAndMakeVisible(*label);
         setTextRole(*label, TextRole::parameterLabel);
         label->setJustificationType(juce::Justification::centred);
     }
-    for (auto* label : { &title_, &filter1Title_, &filter2Title_ })
+    for (auto* label : { &requested_, &filter1Title_, &filter2Title_, &control2Title_ })
         setTextRole(*label, TextRole::sectionHeader);
-    title_.setText("DUAL SVF", juce::dontSendNotification);
-    title_.setJustificationType(juce::Justification::centredLeft);
+    requested_.setJustificationType(juce::Justification::centredLeft);
+    control2Title_.setText("FILTER 2 CONTROL", juce::dontSendNotification);
     filter1Title_.setText("FILTER 1", juce::dontSendNotification);
     filter2Title_.setText("FILTER 2", juce::dontSendNotification);
     for (auto* segments : { &routing_, &mode1_, &mode2_, &control2_ })
@@ -168,7 +233,7 @@ void DualSvfPanel::sync(const ExperimentalSvfSelection& requested)
     mode2_.setSelectedIndex(static_cast<int>(requested.mode2));
     control2_.setSelectedIndex(static_cast<int>(requested.control2));
     const bool relative = requested.control2 == ShruthiSvfSection2Control::relative;
-    cutoff2_->setLabel(relative ? "OFFSET (64 = 0)" : "CUTOFF 2");
+    cutoff2_->setLabel(relative ? "CUTOFF OFFSET" : "CUTOFF 2");
     cutoff2_->slider().textFromValueFunction = [relative](double value) {
         const int v = juce::roundToInt(value) - (relative ? 64 : 0);
         return (relative && v > 0 ? "+" : "") + juce::String(v) + (relative ? " st" : "");
@@ -184,7 +249,7 @@ void DualSvfPanel::sync(const ExperimentalSvfSelection& requested)
     resonance2_->setEnabled(independent);
     cutoff2_->setAlpha(independent ? 1.0f : 0.45f);
     resonance2_->setAlpha(independent ? 1.0f : 0.45f);
-    requested_.setText(requested.enabled ? "REQUESTED: DUAL SVF" : "REQUESTED: CLASSIC IR3109",
+    requested_.setText(requested.enabled ? "DUAL SVF ROUTING" : "CLASSIC IR3109  /  SELECT DUAL SVF TO EDIT",
                        juce::dontSendNotification);
     const bool section2Active = requested.routing != ShruthiSvfDualRouting::section1;
     section2Note_.setText(! section2Active ? "Filter 2 outside audible path"
@@ -205,20 +270,21 @@ void DualSvfPanel::sync(const ExperimentalSvfSelection& requested)
 
 void DualSvfPanel::resized()
 {
-    title_.setBounds(16, 8, 110, 24);
-    close_.setBounds(getWidth() - 66, 12, 50, 22);
-    requested_.setBounds(16, 34, getWidth() - 32, 18);
-    routing_.setBounds(16, 58, getWidth() - 32, 24);
-    path_.setBounds(16, 87, getWidth() - 32, 18);
-    const int half = (getWidth() - 44) / 2;
-    filter1Title_.setBounds(16, 110, half, 18);
-    filter2Title_.setBounds(28 + half, 110, half, 18);
-    mode1_.setBounds(16, 132, half, 24);
-    mode2_.setBounds(28 + half, 132, half, 24);
-    control2_.setBounds(16, 166, getWidth() - 32, 24);
-    cutoff2_->setBounds(16, 198, half, 70);
-    resonance2_->setBounds(28 + half, 198, half, 70);
-    section2Note_.setBounds(16, 271, getWidth() - 32, 16);
+    const int width = getWidth() - 32;
+    const int half = (width - 12) / 2;
+    requested_.setBounds(16, 11, width - 64, 22);
+    close_.setBounds(getWidth() - 70, 11, 54, 22);
+    routing_.setBounds(16, 55, width, 24);
+    path_.setBounds(16, 84, width, 18);
+    filter1Title_.setBounds(16, 112, half, 18);
+    filter2Title_.setBounds(28 + half, 112, half, 18);
+    mode1_.setBounds(16, 134, half, 24);
+    mode2_.setBounds(28 + half, 134, half, 24);
+    control2Title_.setBounds(16, 182, width, 18);
+    control2_.setBounds(16, 206, width, 24);
+    cutoff2_->setBounds(16, 245, half, 78);
+    resonance2_->setBounds(28 + half, 245, half, 78);
+    section2Note_.setBounds(16, 329, width, 18);
 }
 
 void DualSvfPanel::paint(juce::Graphics& g)
@@ -227,15 +293,15 @@ void DualSvfPanel::paint(juce::Graphics& g)
     g.fillRoundedRectangle(getLocalBounds().toFloat(), 6.0f);
     g.setColour(Palette::line());
     g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.75f), 6.0f, 1.5f);
-    for (float y : { 54.0f, 160.0f })
+    for (float y : { 43.0f, 170.0f })
         g.drawHorizontalLine(juce::roundToInt(y), 16.0f, static_cast<float>(getWidth() - 16));
 }
 
 void DualSvfPanel::lookAndFeelChanged()
 {
-    for (auto* label : { &title_, &filter1Title_, &filter2Title_ })
+    for (auto* label : { &requested_, &filter1Title_, &filter2Title_, &control2Title_ })
         label->setColour(juce::Label::textColourId, Palette::skin().primaryText);
-    for (auto* label : { &requested_, &path_, &section2Note_ })
+    for (auto* label : { &path_, &section2Note_ })
         label->setColour(juce::Label::textColourId, Palette::skin().secondaryText);
     close_.setColour(juce::TextButton::textColourOffId, Palette::skin().primaryText);
     repaint();
