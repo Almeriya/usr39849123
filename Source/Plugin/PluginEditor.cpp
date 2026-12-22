@@ -337,7 +337,7 @@ void SwaraXtAudioProcessorEditor::paintDesignSurface(juce::Graphics& g)
 
     if (!mainPanel_.showingSequencer())
         if (const auto* lockup = assets_.get(AssetRole::productLockup))
-            lockup->drawWithin(g, productLockupBoundsForTests(),
+            lockup->drawWithin(g, productLockupBounds(),
                                juce::RectanglePlacement::stretchToFit, 1.0f);
 }
 
@@ -963,7 +963,8 @@ void SwaraXtAudioProcessorEditor::setSequenceStepForTests(int step, int note, in
     mainPanel_.setSequenceStepForTests(step, note, event, velocity, value);
 }
 
-juce::Rectangle<float> SwaraXtAudioProcessorEditor::productLockupBoundsForTests() const
+juce::Rectangle<float> SwaraXtAudioProcessorEditor::productLockupBounds() const
 {
-    return swaraxt::ui::ProductLockupGeometry::editorPlacement();
+    const auto centreY = (presetFrameBounds.getBottom() + static_cast<float>(mainPanel_.mixerTop())) * 0.5f;
+    return swaraxt::ui::ProductLockupGeometry::overall().withCentre({ presetFrameBounds.getCentreX(), centreY });
 }

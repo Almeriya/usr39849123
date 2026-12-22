@@ -644,12 +644,20 @@ void testEditorAndScreenshots(const std::filesystem::path& outputRoot)
     expect(! editor.isResizable(), "editor remains fixed-size");
     expect(editor.getWidth() == 1113 && editor.getHeight() == 521,
            "medium editor uses the canonical SVG dimensions");
-    const auto lockup = editor.productLockupBoundsForTests();
-    expect(std::abs(lockup.getX() - 433.340f) < 0.001f
-               && std::abs(lockup.getY() - 130.590f) < 0.001f
-               && std::abs(lockup.getWidth() - 246.674f) < 0.001f
-               && std::abs(lockup.getHeight() - 44.282f) < 0.001f,
-           "product lockup preserves canonical geometry with the refined group offset");
+    for (const auto size : { swaraxt::ui::GuiSize::small, swaraxt::ui::GuiSize::medium,
+                             swaraxt::ui::GuiSize::large })
+    {
+        editor.setGuiSizeForTests(size);
+        const auto lockup = editor.productLockupBoundsForTests();
+        const auto gapAbove = lockup.getY() - 95.0f;
+        const auto gapBelow = static_cast<float>(editor.mainPanelForTests().mixerTop()) - lockup.getBottom();
+        expect(std::abs(lockup.getCentreX() - 556.0f) < 0.001f
+                   && gapAbove > 0.0f && std::abs(gapAbove - gapBelow) < 0.001f
+                   && std::abs(lockup.getWidth() - 246.674f) < 0.001f
+                   && std::abs(lockup.getHeight() - 44.282f) < 0.001f,
+               "product lockup keeps its artwork size and is centred between the preset strip and Mixer");
+    }
+    editor.setGuiSizeForTests(swaraxt::ui::GuiSize::medium);
     expect(editor.presetBoundsForTests().getCentreX() == 535,
            "preset name leaves room for navigation and Save within the center column");
     expect(juce::String(SWARAXT_VERSION_STRING) == "1.5.0",

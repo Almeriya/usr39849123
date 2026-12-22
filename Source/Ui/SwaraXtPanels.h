@@ -47,6 +47,7 @@ class MainPanel : public juce::Component {
     juce::Label& filterQualityLabelForTests() noexcept { return filterQualityLabel_; }
     juce::TextButton& dualSvfViewButtonForTests() noexcept { return dualSvfViewButton_; }
     bool showingSequencer() const noexcept { return showingSequencer_; }
+    int mixerTop() const noexcept { return mixModule_.getY(); }
     std::function<void()> workspaceChanged;
     SvfSegments& fxSubviewForTests() noexcept { return fxSubview_; }
     juce::TextButton& fxLockForTests() noexcept { return fxLockButton_; }
