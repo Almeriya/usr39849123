@@ -1,6 +1,6 @@
 # Building Swara XT
 
-The qualification candidate identifies itself as **1.4.0**. The latest published release is [1.3.3](https://github.com/montronedsp/SWARAXT/releases/tag/v1.3.3).
+This SWARA XT Pro checkout builds version **1.5.0**.
 
 ## Requirements
 
@@ -95,6 +95,27 @@ macOS source builds include VST3 and AU, plus Standalone when enabled.
 cmake --preset mac-release
 cmake --build --preset mac-release
 ```
+
+
+The **macOS Pro 1.5.0 full qualification** workflow builds Universal AU, VST3
+and Standalone bundles on macOS 15 with Xcode 16.4. It runs Release, Debug,
+ASan/UBSan and TSan on Apple silicon and Intel. The native Release profiles
+validate the Universal plug-ins in the macOS host, run the external AU/VST3
+validators and compare deterministic Pro audio and state against the pre-GUI
+Pro revision. The source profile admits the reviewed Pro product tree and a
+limited set of qualification files. Update the reviewed source profile before
+qualifying any subsequent product changes.
+
+After the workflow is on main, dispatch a full run with the current reviewed
+main SHA:
+
+```bash
+gh workflow run macos-pro-qualification.yml --ref main -f source_sha="$(git rev-parse origin/main)"
+```
+
+Qualification bundles use ad-hoc CI signatures, and release signing and
+notarization are separate. The legacy 1.4.2 workflow remains available for its
+reviewed historical source.
 
 ## Tests
 
