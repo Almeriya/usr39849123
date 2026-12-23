@@ -150,7 +150,7 @@ def run_archives(previous, current, manifest):
     (test / 'local-checksum-negative.log').write_text(result.stdout + result.stderr)
     rows.append(dict(case='local-checksum-negative', exit=result.returncode, fixture=str(test),
                      pass_=result.returncode != 0 and 'SHA-256 mismatch' in result.stderr
-                     and all((home / name).read_bytes() == value for name, value in before.items()))
+                     and all((home / name).read_bytes() == value for name, value in before.items())))
 
 
 if all(row['pass_'] for row in rows):
