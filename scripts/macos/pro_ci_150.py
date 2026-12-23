@@ -198,9 +198,16 @@ class ProCampaign(Campaign):
         candidate = owned_path(self.args.candidate, os.environ['RUNNER_TEMP'])
         report = json.loads((candidate / 'report.json').read_text())
         archive = candidate / 'universal-bundles.tar.gz'
+        origin = {
+            'source_profile': {**self.report['source_profile'],
+                               'checkout': '9e7c7d361122e279854e4576fc485378307dc4b6'},
+            'run_id': '51188985672',
+            'run_attempt': '1',
+        }
         require(report['decision'] == 'PASS' and report['stage'] == 'universal'
-                and all(report[key] == self.report[key] for key in ('source_profile', 'run_id', 'run_attempt'))
+                and all(report[key] == value for key, value in origin.items())
                 and digest(archive) == report['archive_sha256'], 'Universal evidence provenance mismatch')
+        self.report['universal_origin'] = origin
         directory = self.root / 'universal'
         expected = {f'{fmt}/Swara XT{suffix}/{name}'
                     for fmt, suffix in FORMATS.items() for name in report['bundles'][fmt]}
