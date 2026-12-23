@@ -65,6 +65,10 @@ public:
         }
     }
     void fadeOut() noexcept { levelTarget = 0; }
+    bool boardMuted() const noexcept { return level == 0; }
+    bool cloudsActive() const noexcept { return clouds.active(); }
+    const DcBlocker& outputDc() const noexcept { return left; }
+    void setOutputDc(const DcBlocker& previous) noexcept { left = right = previous; }
     void change(bool wasPost, bool isPost, float volume) noexcept {
         board.reset();
         if (wasPost != isPost) {

@@ -633,6 +633,7 @@ class SwaraXtEngine {
     bool cloudsEnabled_ = false;
     int cloudsMix_ = 54, cloudsDecay_ = 104, cloudsDamp_ = 75;
     void configureClouds() noexcept;
+    void publishBoardTail() noexcept;
     board::BoardProcessor boardProcessor_;
     // Native-rate v03 post-DAC coloration. Runs only while a DSP effect is active.
     board::BoardPostDacFilter postDacFilter_;

@@ -401,7 +401,7 @@ void SwaraXtEngine::applyParameters(const SequenceSnapshot& sequence, uint32_t r
         snapBoardOnApply_ = false;
     }
     configureClouds();
-    boardTailSeconds_.store(board::BoardProcessor::tailSeconds(activeBoard_), std::memory_order_relaxed);
+    publishBoardTail();
     const bool enabled = parameterCache_ != nullptr
         && ParameterCache::loadInt(parameterCache_->seqMidiOut) != 0;
     const int mode = parameterCache_ != nullptr
@@ -420,6 +420,13 @@ void SwaraXtEngine::configureClouds() noexcept
 {
     if (activeFx_.post)
         desktopFx_.reverb(cloudsEnabled_, cloudsMix_, cloudsDecay_, cloudsDamp_);
+}
+
+void SwaraXtEngine::publishBoardTail() noexcept
+{
+    const double seconds = activeFx_.post ? std::numeric_limits<double>::infinity()
+                                         : board::BoardProcessor::tailSeconds(activeBoard_);
+    boardTailSeconds_.store(seconds, std::memory_order_relaxed);
 }
 
 void SwaraXtEngine::resetBoardState() noexcept
@@ -443,11 +450,31 @@ void SwaraXtEngine::updateBoardAtBlockBoundary() noexcept
     constexpr int ramp = 120; // Approximately 3ms each side, native-rate invariant.
     if (boardFadePhase_ == BoardFadePhase::switchPending)
     {
+        const bool changesPostOwnership = activeFx_.post != requestedFx_.post;
+        // Apply the same pre-master settling threshold to both converter domains.
+        // Bound its floor for a mute or a large gain change during drainage.
+        const float historyThreshold = activeFx_.post ? kDcSettlementThreshold
+            : kDcSettlementThreshold * std::clamp(masterGainCurrent_, kDcSettlementThreshold, 1.0f);
+        if ((changesPostOwnership || activeFx_.fine || requestedFx_.fine)
+            && !internalQueue_.historyBelow(historyThreshold))
+            return;
+        if ((activeFx_.fine && !desktopFx_.boardMuted())
+            || (activeFx_.post && !requestedFx_.post && desktopFx_.cloudsActive()))
+            return;
+
         // A Clouds-only handoff moves the master across SRC. The native
         // board still owns its delay line, loop and reconstruction history.
         const bool keepLegacy = !activeFx_.fine && !requestedFx_.fine
-            && activeFx_.post != requestedFx_.post && activeBoard_.sameTopology(requestedBoard_);
+            && changesPostOwnership && activeBoard_.sameTopology(requestedBoard_);
+        // The mono DC recurrence follows its signal to the new output owner.
+        if (changesPostOwnership && activeFx_.post)
+        {
+            dcBlocker_ = desktopFx_.outputDc();
+            hostDcBlockerEngaged_ = true;
+        }
         desktopFx_.change(activeFx_.post, requestedFx_.post, masterGainTarget_);
+        if (changesPostOwnership && requestedFx_.post && hostDcBlockerEngaged_)
+            desktopFx_.setOutputDc(dcBlocker_);
         activeFx_ = requestedFx_;
         configureClouds();
         activeBoard_ = requestedBoard_;
@@ -889,7 +916,7 @@ void SwaraXtEngine::updateFilterFromShruthi()
         if (activeFx_.fine)
             desktopFx_.control(activeBoard_);
     }
-    boardTailSeconds_.store(board::BoardProcessor::tailSeconds(activeBoard_), std::memory_order_relaxed);
+    publishBoardTail();
 }
 
 void SwaraXtEngine::dispatchMidi(const PendingMidi& event)

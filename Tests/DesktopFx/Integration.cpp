@@ -159,6 +159,70 @@ void compare(double rate, int program, bool fine, bool clouds) {
     require(peak > 1.e-6f && error < 1.e-6f, "master scaling, two instances and empty blocks");
     require(stereo == clouds, "stereo topology");
 }
+void routeMasterOwnership() {
+    for (double rate : {32000., 48000., 192000.}) {
+        for (bool initiallyOn : {false, true}) {
+            P full, half;
+            set(full, IDs::cloudsMix, 0);
+            set(half, IDs::cloudsMix, 0);
+            prepare(full, rate, 0, .5f, false, initiallyOn);
+            prepare(half, rate, 0, .25f, false, initiallyOn);
+            float peak = 0.f, error = 0.f;
+            bool clouds = initiallyOn;
+            for (int block = 0; block < 192; ++block) {
+                if (block >= 32 && block % 16 == 0) {
+                    clouds = !clouds;
+                    set(full, IDs::cloudsOn, clouds ? 1.f : 0.f);
+                    set(half, IDs::cloudsOn, clouds ? 1.f : 0.f);
+                }
+                constexpr std::array<int, 7> sizes{47, 1, 128, 19, 256, 511, 64};
+                const int frames = sizes[static_cast<size_t>(block) % sizes.size()];
+                juce::AudioBuffer<float> a(2, frames), b(2, frames);
+                juce::MidiBuffer ma, mb;
+                if (block == 0) {
+                    ma.addEvent(juce::MidiMessage::noteOn(1, 48, juce::uint8(99)), 0);
+                    mb = ma;
+                }
+                full.processBlock(a, ma);
+                half.processBlock(b, mb);
+                for (int channel = 0; channel < 2; ++channel) {
+                    for (int i = 0; i < frames; ++i) {
+                        const float x = a.getSample(channel, i);
+                        const float y = b.getSample(channel, i);
+                        require(std::isfinite(x) && std::isfinite(y), "finite switching samples");
+                        peak = std::max(peak, std::abs(x));
+                        error = std::max(error, std::abs(x - 2.f * y));
+                    }
+                }
+            }
+            std::cout << "Clouds bypass " << rate << " initially on " << initiallyOn
+                      << " peak " << peak << " master scaling error " << error << std::endl;
+            require(peak > .01f && error < 1.e-6f,
+                    "route transition must apply master gain once");
+        }
+    }
+}
+void activeTailOwnership() {
+    for (bool fine : {false, true}) {
+        P p;
+        prepare(p, 48000, fine ? 7 : 0, .5f, fine, !fine);
+        juce::AudioBuffer<float> sample(2, 1);
+        juce::MidiBuffer midi;
+        midi.addEvent(juce::MidiMessage::noteOn(1, 48, juce::uint8(99)), 0);
+        p.processBlock(sample, midi);
+        require(std::isinf(p.getTailLengthSeconds()), "active desktop tail");
+        set(p, IDs::dspFxProgram, 0);
+        set(p, IDs::cloudsOn, 0);
+        require(std::isinf(p.getTailLengthSeconds()), "unconsumed desktop tail");
+        midi.clear();
+        p.processBlock(sample, midi);
+        require(std::isinf(p.getTailLengthSeconds()), "desktop tail during handoff");
+        juce::AudioBuffer<float> block(2, 512);
+        for (int i = 0; i < 16; ++i)
+            p.processBlock(block, midi);
+        require(std::isfinite(p.getTailLengthSeconds()), "retired desktop tail");
+    }
+}
 void switching() {
     // Board Off, Legacy and Fine share a timeline with the same held note.
     // Wait beyond the output queue, route fades and first diffuse stereo taps.
@@ -271,6 +335,8 @@ int main() {
             compare(rate, 8, false, true);
             std::cout << rate << " master, stereo and partitions passed\n";
         }
+        routeMasterOwnership();
+        activeTailOwnership();
         cloudsOwnership();
         switching();
         std::cout
