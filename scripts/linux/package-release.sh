@@ -10,7 +10,7 @@ package_dir="${artifacts_dir}/linux-package"
 stage_dir="${package_dir}/Swara XT"
 version="$(sed -nE 's/^project\(SwaraXT VERSION ([0-9.]+).*/\1/p' "${source_dir}/CMakeLists.txt")"
 arch="$(uname -m)"
-package_name="SwaraXT-Linux-${arch}-v${version}.tar.gz"
+package_name="SwaraXTPro-Linux-${arch}-v${version}.tar.gz"
 package_path="${artifacts_dir}/${package_name}"
 artefacts="${build_dir}/SwaraXT_artefacts/Release"
 skin_examples="${source_dir}/resources/Skin/Examples"
@@ -20,7 +20,7 @@ if [[ -z "${version}" ]]; then
     exit 1
 fi
 source "${script_dir}/validate-package.sh"
-[[ "$version" == "1.4.2" ]] || { echo "This release requires PROJECT_VERSION 1.4.2" >&2; exit 1; }
+[[ "$version" == "1.5.0" ]] || { echo "This release requires PROJECT_VERSION 1.5.0" >&2; exit 1; }
 [[ -d "${skin_examples}" ]] || {
     echo "Skin Examples folder missing at ${skin_examples}" >&2
     exit 1
@@ -55,7 +55,7 @@ cp "${source_dir}/resources/Skin/ATTRIBUTION.md" "${stage_dir}/PANEL_ARTWORK_ATT
 cp "${source_dir}/resources/Skin/CC-BY-SA-3.0.txt" "${stage_dir}/PANEL_ARTWORK_LICENSE.txt"
 cp "${source_dir}/resources/Fonts/OFL-1.1.txt" "${stage_dir}/FONT_OFL-1.1.txt"
 cp "${source_dir}/packaging/SOURCE.txt" "${stage_dir}/SOURCE.txt"
-printf '\nPackage source revision: %s\nPackage source URL: https://github.com/montronedsp/SWARAXT/tree/%s\n' \
+printf '\nPackage source revision: %s\nPackage source URL: https://github.com/Almeriya/usr39849123/tree/%s\n' \
     "$(git -C "$source_dir" rev-parse HEAD)" "$(git -C "$source_dir" rev-parse HEAD)" >> "${stage_dir}/SOURCE.txt"
 validate_package_identity "$version" "$stage_dir" "$package_name"
 

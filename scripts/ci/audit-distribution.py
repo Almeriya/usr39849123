@@ -71,11 +71,11 @@ def verify_layout(root, build, binary, standalone, revision, windows):
     shipped = {path.relative_to(root) for path in root.rglob('*') if path.is_file()}
     expected = {Path(name) for name in notices} | skin_files | {binary, MODULE, standalone}
     require(shipped == expected, f'Package file mismatch: {sorted(shipped ^ expected)}')
-    require((root / 'README.txt').read_text(encoding='utf-8').splitlines()[0] == f'{PRODUCT} {VERSION}',
+    require((root / 'README.txt').read_text(encoding='utf-8').splitlines()[0] == f'SWARA XT PRO {VERSION}',
             'Package README version differs')
     provenance = (root / 'SOURCE.txt').read_text(encoding='utf-8').splitlines()
     require(f'Package source revision: {revision}' in provenance
-            and f'Package source URL: https://github.com/montronedsp/SWARAXT/tree/{revision}' in provenance,
+            and f'Package source URL: https://github.com/Almeriya/usr39849123/tree/{revision}' in provenance,
             'Package source provenance differs')
     module = json.loads(re.sub(r',(\s*[}\]])', r'\1', (root / MODULE).read_text(encoding='utf-8')))
     require(module['Name'] == PRODUCT and module['Version'] == VERSION and module['Classes']
@@ -136,8 +136,8 @@ def validate():
     revision = os.environ['GITHUB_SHA']
     require(re.fullmatch(r'[0-9a-f]{40}', revision) and subprocess.check_output(
         ['git', 'rev-parse', 'HEAD'], cwd=SOURCE, text=True).strip() == revision, 'Checkout identity differs')
-    archive_name = (f'SwaraXT-Windows-x64-v{VERSION}.zip' if windows
-                    else f'SwaraXT-Linux-x86_64-v{VERSION}.tar.gz')
+    archive_name = (f'SwaraXTPro-Windows-x64-v{VERSION}.zip' if windows
+                    else f'SwaraXTPro-Linux-x86_64-v{VERSION}.tar.gz')
     archive = artifacts / archive_name
     digest = sha(archive)
     checksums = (artifacts / f'checksums-v{VERSION}.txt').read_text(encoding='ascii').splitlines()

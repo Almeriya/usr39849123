@@ -1,7 +1,7 @@
-SWARA XT corresponding source
+SWARA XT PRO corresponding source
 
 The package-specific source revision and URL are appended by the packaging script.
-Repository: https://github.com/montronedsp/SWARAXT
+Repository: https://github.com/Almeriya/usr39849123
 Build instructions: BUILDING.md at that exact revision.
 The source includes the optional Skin Editor, even though its executable is excluded.
 

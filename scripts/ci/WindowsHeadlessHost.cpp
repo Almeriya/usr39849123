@@ -23,6 +23,41 @@ juce::AudioProcessorParameter& parameter(juce::AudioPluginInstance& p,const char
     for(auto* v:p.getParameters()) if(v->getName(128)==name)return *v;
     throw std::runtime_error("Missing hosted parameter");
 }
+void proParameterContract(juce::AudioPluginInstance& plugin) {
+    struct Control {
+        const char* id;
+        const char* name;
+        int max;
+        int defaultValue;
+        bool automatable;
+    };
+    constexpr Control controls[] {
+        {"synthesis.hd", "HD Synthesis", 1, 1, false},
+        {"fx.renderer", "FX Renderer", 1, 0, true},
+        {"fx.delayMode", "Delay Mode (Obsolete)", 1, 1, false},
+        {"clouds.on", "Clouds On", 1, 0, true},
+        {"clouds.mix", "Clouds Mix", 127, 54, true},
+        {"clouds.decay", "Clouds Decay", 127, 104, true},
+        {"clouds.damp", "Clouds Damp", 127, 75, true},
+    };
+    for (const auto& c : controls) {
+        auto& control = parameter(plugin, c.name);
+        auto* hosted = dynamic_cast<juce::HostedAudioProcessorParameter*>(&control);
+        const auto id = std::uint32_t(juce::String(c.id).hashCode()) & 0x7fffffffu;
+        require(hosted && hosted->getParameterID() == juce::String(id),
+                "Pro parameter VST3 ID");
+        const auto defaultValue = float(c.defaultValue) / float(c.max);
+        // JUCE exposes AudioParameterInt as a continuous VST3 automation
+        // parameter. Its value text and APVTS state still snap to integers.
+        const int steps = c.max == 1 ? 2 : juce::AudioProcessor::getDefaultNumParameterSteps();
+        std::printf("PRO_PARAMETER %s id=%u steps=%d default=%.9g auto=%d\n",
+                    c.id, id, control.getNumSteps(), control.getDefaultValue(), int(control.isAutomatable()));
+        require(control.getNumSteps() == steps
+                    && std::abs(control.getDefaultValue() - defaultValue) < 1.e-6f
+                    && control.isAutomatable() == c.automatable,
+                "Pro parameter range, default and automation contract");
+    }
+}
 void booleanState(juce::AudioPluginInstance& p) {
     auto& v=parameter(p,"MIDI Out");
     require(v.getNumSteps()==2,"MIDI Out domain");
@@ -91,8 +126,9 @@ int main(int argc,char** argv) {
             auto create=[&]{auto p=manager.createPluginInstance(*descriptions[0],48000,128,error);require(p!=nullptr,"VST3 instance creation");return p;};
             auto first=create();auto second=create();
             std::printf("HOSTED_PARAMETER_COUNT %d\n",first->getParameters().size());
-            // 96 public parameters, bypass/program, and 16 x130 JUCE MIDI proxies.
-            require(first->getParameters().size()==96+2+16*130,"Hosted parameter count");
+            // 95 historical slots, HD, six FX slots, bypass/program and 16 x 130 MIDI proxies.
+            require(first->getParameters().size()==102+2+16*130,"Hosted parameter count");
+            proParameterContract(*first);
             juce::Array<juce::var> metadata;std::set<juce::String> ids;
             for(auto* p:first->getParameters()){
                 auto* hosted=dynamic_cast<juce::HostedAudioProcessorParameter*>(p);require(hosted!=nullptr,"Hosted parameter metadata");
@@ -104,9 +140,18 @@ int main(int argc,char** argv) {
             }
             require(juce::File(argv[2]).replaceWithText(juce::JSON::toString(juce::var(metadata))),"Metadata export");
             booleanState(*first);
+            parameter(*first,"Clouds Mix").setValueNotifyingHost(91.f / 127.f);
+            parameter(*first,"Clouds Damp").setValueNotifyingHost(21.f / 127.f);
+            parameter(*first,"FX Renderer").setValueNotifyingHost(1.f);
             parameter(*first,"Filter Cutoff").setValueNotifyingHost(.43f);
             juce::MemoryBlock state;first->getStateInformation(state);require(state.getSize()>0,"State capture");
+            // Compare equivalent hosted lifecycle states before exact audio replay.
+            first->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
             second->setStateInformation(state.getData(),static_cast<int>(state.getSize()));
+            require(parameter(*second,"FX Renderer").getValue() == 1.f
+                && std::abs(parameter(*second,"Clouds Mix").getValue() - 91.f / 127.f) < 1.e-6f
+                && std::abs(parameter(*second,"Clouds Damp").getValue() - 21.f / 127.f) < 1.e-6f,
+                "Pro FX state restored in independent hosted instance");
             for(int i=0;i<first->getParameters().size();++i)
                 require(std::abs(first->getParameters()[i]->getValue()-second->getParameters()[i]->getValue())<1.e-6f,
                         "Hosted parameter state roundtrip");

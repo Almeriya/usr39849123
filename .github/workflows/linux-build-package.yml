@@ -1,12 +1,16 @@
 # SPDX-FileCopyrightText: 2026 MontroneDSP
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: Linux build and package
-run-name: SWARA XT Linux build/package ${{ inputs.source_sha }}
+run-name: SWARA XT PRO Linux build/package ${{ inputs.source_sha }}
 on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full reviewed release commit, must match the selected main revision
+        description: Full reviewed release commit, must match the selected source ref
+        required: true
+        type: string
+      qualification_run_id:
+        description: Passed native qualification run for the same source
         required: true
         type: string
   workflow_call:
@@ -14,8 +18,12 @@ on:
       source_sha:
         required: true
         type: string
+      qualification_run_id:
+        required: true
+        type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: swaraxt-linux-build-${{ inputs.source_sha }}
   cancel-in-progress: false
@@ -25,13 +33,15 @@ jobs:
     timeout-minutes: 120
     env:
       REVIEWED_SHA: ${{ inputs.source_sha }}
+      QUALIFICATION_RUN: ${{ inputs.qualification_run_id }}
     steps:
       - name: Authorize the release source and preserve LF checkout identity
         shell: bash
         run: |
-          if ! [[ "$GITHUB_REPOSITORY" == montronedsp/SWARAXT && "$GITHUB_REF" == refs/heads/main &&
+          if ! [[ "$GITHUB_REPOSITORY" == Almeriya/usr39849123 &&
+                  ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/release/pro-1.5.0-windows-linux ) &&
                   "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]; then
-            echo "Dispatch the reviewed full commit SHA against main" >&2
+            echo "Select main or the Pro integration branch at the reviewed full commit SHA" >&2
             exit 1
           fi
           git config --global core.autocrlf false
@@ -50,9 +60,17 @@ jobs:
             echo "Submodule revision mismatch" >&2
             exit 1
           fi
+          test -z "$(git status --porcelain --untracked-files=all)"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
+      - name: Admit the exact source native qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python -B scripts/ci/package_qualification.py linux
+          "$REVIEWED_SHA" "$QUALIFICATION_RUN" "$RUNNER_TEMP/package-native-gate"
       - name: Install pinned build frontend
         shell: bash
         run: |
@@ -82,35 +100,33 @@ jobs:
         shell: bash
         run: |
           SWARAXT_BUILD_DIR="$PWD/build/linux-release" \
-          SWARAXT_OUTPUT_DIR="$PWD/artifacts/final-1.4.2" \
+          SWARAXT_OUTPUT_DIR="$PWD/artifacts/final-1.5.0" \
           bash scripts/linux/package-release-local.sh
       - name: Validate the archived Linux distribution
         shell: bash
         run: >-
           xvfb-run -a -s "-screen 0 1600x1200x24" bash scripts/ci/run-linux.sh
           python -B scripts/ci/audit-distribution.py
-          > artifacts/final-1.4.2/verified-distribution.json
-      - name: Verify the Linux installer and upgrade the published 1.4.1 package
+          > artifacts/final-1.5.0/verified-distribution.json
+      - name: Verify fresh and repeated installation of the qualified Pro archive
         shell: bash
         run: |
-          previous="$RUNNER_TEMP/SwaraXT-Linux-x86_64-v1.4.1.tar.gz"
-          curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$previous" \
-            https://github.com/montronedsp/SWARAXT/releases/download/v1.4.1/SwaraXT-Linux-x86_64-v1.4.1.tar.gz
-          printf '%s  %s\n' c13c53aef8a0b7f2ca88d9367c8372d01868f1a37bada56afccbf5ff2959d0a7 "$previous" | sha256sum --check
           export TMPDIR="$RUNNER_TEMP/swara-installer-evidence"
           mkdir -p "$TMPDIR"
           python -B Tests/Install/LinuxInstallerContracts.py scripts/install-linux.sh \
-            --upgrade "$previous" artifacts/final-1.4.2/SwaraXT-Linux-x86_64-v1.4.2.tar.gz \
-            > artifacts/final-1.4.2/installer-verification.json
+            --archive artifacts/final-1.5.0/SwaraXTPro-Linux-x86_64-v1.5.0.tar.gz \
+              artifacts/final-1.5.0/checksums-v1.5.0.txt \
+            > artifacts/final-1.5.0/installer-verification.json
       - name: Upload Linux package
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: linux-package-${{ inputs.source_sha }}
           path: |
-            artifacts/final-1.4.2/SwaraXT-Linux-x86_64-v1.4.2.tar.gz
-            artifacts/final-1.4.2/checksums-v1.4.2.txt
-            artifacts/final-1.4.2/verified-distribution.json
-            artifacts/final-1.4.2/installer-verification.json
+            artifacts/final-1.5.0/SwaraXTPro-Linux-x86_64-v1.5.0.tar.gz
+            artifacts/final-1.5.0/checksums-v1.5.0.txt
+            artifacts/final-1.5.0/verified-distribution.json
+            ${{ runner.temp }}/package-native-gate/linux-gate.json
+            artifacts/final-1.5.0/installer-verification.json
           if-no-files-found: error
           retention-days: 30
       - name: Retain package validation logs
@@ -122,6 +138,6 @@ jobs:
             ${{ runner.temp }}/swara-package-validation/qualification/*.log
             ${{ runner.temp }}/swara-package-validation/qualification/report.json
             ${{ runner.temp }}/swara-installer-evidence/*/*/*.log
-            artifacts/final-1.4.2/installer-verification.json
+            artifacts/final-1.5.0/installer-verification.json
           if-no-files-found: ignore
           retention-days: 30

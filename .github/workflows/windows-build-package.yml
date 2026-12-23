@@ -1,12 +1,16 @@
 # SPDX-FileCopyrightText: 2026 MontroneDSP
 # SPDX-License-Identifier: GPL-3.0-or-later
 name: Windows build and package
-run-name: SWARA XT Windows build/package ${{ inputs.source_sha }}
+run-name: SWARA XT PRO Windows build/package ${{ inputs.source_sha }}
 on:
   workflow_dispatch:
     inputs:
       source_sha:
-        description: Full reviewed release commit, must match the selected main revision
+        description: Full reviewed release commit, must match the selected source ref
+        required: true
+        type: string
+      qualification_run_id:
+        description: Passed native qualification run for the same source
         required: true
         type: string
   workflow_call:
@@ -14,8 +18,12 @@ on:
       source_sha:
         required: true
         type: string
+      qualification_run_id:
+        required: true
+        type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: swaraxt-windows-build-${{ inputs.source_sha }}
   cancel-in-progress: false
@@ -25,13 +33,15 @@ jobs:
     timeout-minutes: 120
     env:
       REVIEWED_SHA: ${{ inputs.source_sha }}
+      QUALIFICATION_RUN: ${{ inputs.qualification_run_id }}
     steps:
       - name: Authorize the release source and preserve LF checkout identity
         shell: bash
         run: |
-          if ! [[ "$GITHUB_REPOSITORY" == montronedsp/SWARAXT && "$GITHUB_REF" == refs/heads/main &&
+          if ! [[ "$GITHUB_REPOSITORY" == Almeriya/usr39849123 &&
+                  ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/release/pro-1.5.0-windows-linux ) &&
                   "$REVIEWED_SHA" =~ ^[0-9a-f]{40}$ && "$REVIEWED_SHA" == "$GITHUB_SHA" ]]; then
-            echo "Dispatch the reviewed full commit SHA against main" >&2
+            echo "Select main or the Pro integration branch at the reviewed full commit SHA" >&2
             exit 1
           fi
           git config --global core.autocrlf false
@@ -50,9 +60,17 @@ jobs:
             echo "Submodule revision mismatch" >&2
             exit 1
           fi
+          test -z "$(git status --porcelain --untracked-files=all)"
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
+      - name: Admit the exact source native qualification
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          python -B scripts/ci/package_qualification.py windows
+          "$REVIEWED_SHA" "$QUALIFICATION_RUN" "$RUNNER_TEMP/package-native-gate"
       - name: Install pinned build frontend
         shell: pwsh
         run: |
@@ -89,20 +107,21 @@ jobs:
           ./scripts/package-windows.ps1 `
             -Config Release `
             -BuildDirectory "build/win-release" `
-            -OutputDirectory "artifacts/final-1.4.2"
+            -OutputDirectory "artifacts/final-1.5.0"
       - name: Validate the archived Windows distribution
         shell: bash
         run: >-
           python -B scripts/ci/audit-distribution.py
-          > artifacts/final-1.4.2/verified-distribution.json
+          > artifacts/final-1.5.0/verified-distribution.json
       - name: Upload Windows package
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: windows-package-${{ inputs.source_sha }}
           path: |
-            artifacts/final-1.4.2/SwaraXT-Windows-x64-v1.4.2.zip
-            artifacts/final-1.4.2/checksums-v1.4.2.txt
-            artifacts/final-1.4.2/verified-distribution.json
+            artifacts/final-1.5.0/SwaraXTPro-Windows-x64-v1.5.0.zip
+            artifacts/final-1.5.0/checksums-v1.5.0.txt
+            artifacts/final-1.5.0/verified-distribution.json
+            ${{ runner.temp }}/package-native-gate/windows-gate.json
           if-no-files-found: error
           retention-days: 30
       - name: Retain package validation logs

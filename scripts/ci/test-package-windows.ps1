@@ -32,7 +32,7 @@ try {
     $firstNewline = $lf.IndexOf("`n")
     $body = $lf.Substring($firstNewline)
     foreach ($wrong in @('1.3.3', $version.Replace('.', 'x'), ($version + '0'))) {
-        [IO.File]::WriteAllText($file, ('Swara XT ' + $wrong + $body))
+        [IO.File]::WriteAllText($file, ('SWARA XT PRO ' + $wrong + $body))
         $rejected = $false
         try { Assert-PackageDocumentation $directory $version }
         catch {

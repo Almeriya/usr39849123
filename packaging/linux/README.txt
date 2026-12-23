@@ -1,7 +1,19 @@
-Swara XT 1.4.2
+SWARA XT PRO 1.5.0
 MontroneDSP
 
-VST3 — per-user installation:
+SWARA XT and SWARA XT PRO share a VST3 identity and bundle name.
+Back up the installed bundle before replacing one edition with the other.
+A host may treat both editions as the same plug-in.
+
+For per-user installation from a verified local archive, place the
+installer, archive and checksum manifest together and run:
+
+bash install-linux.sh --archive SwaraXTPro-Linux-x86_64-v1.5.0.tar.gz checksums-v1.5.0.txt
+
+If you received the package through GitHub Actions, download the artifact
+with GitHub CLI access and use the same local install command.
+
+VST3 — manual per-user installation:
 
 Copy the complete:
 Swara XT.vst3
@@ -38,7 +50,7 @@ Skin Examples:
 The Skin Examples folder contains starter SVG/PNG/TXT assets
 (manufacturer mark watermark, column decoration, background, and colours).
 Load them directly from the synthesizer editor context menus.
-The separate Skin Editor application is not included in version 1.4.2.
+The separate Skin Editor application is not included in version 1.5.0.
 Additional SVG decorations are in Skin Examples/Decorations.
 Installed user copies live under:
 
@@ -52,7 +64,7 @@ Support:
 support@montronedsp.com
 
 Source:
-https://github.com/montronedsp/SWARAXT
+https://github.com/Almeriya/usr39849123
 
 Corresponding source
 --------------------

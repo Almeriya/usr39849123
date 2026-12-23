@@ -36,6 +36,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 elseif(WIN32 OR APPLE)
     include("${CMAKE_CURRENT_LIST_DIR}/Juce901RestoreCompletion.cmake")
     if(WIN32)
+        # Keep PCM WAV support for the render tools. SWARA XT does not use
+        # Ogg Vorbis, whose bundled decoder fails MSVC Release LTCG under /WX.
+        target_compile_definitions(juce_audio_formats INTERFACE JUCE_USE_OGGVORBIS=0)
         include("${CMAKE_CURRENT_LIST_DIR}/Juce901PngError.cmake")
     endif()
 endif()
