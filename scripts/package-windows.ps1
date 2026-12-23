@@ -16,12 +16,12 @@ $version = (Select-String -Path (Join-Path $repoRoot "CMakeLists.txt") `
 if ([string]::IsNullOrWhiteSpace($version)) {
     throw "Unable to read project version from CMakeLists.txt"
 }
-if ($version -ne "1.4.2") { throw "This release requires PROJECT_VERSION 1.4.2" }
+if ($version -ne "1.5.0") { throw "This release requires PROJECT_VERSION 1.5.0" }
 function Assert-PackageDocumentation([string]$Directory, [string]$ExpectedVersion) {
-    $readmeVersion = '^Swara XT ' + [regex]::Escape($ExpectedVersion) + '\r?\n'
+    $readmeVersion = '^SWARA XT PRO ' + [regex]::Escape($ExpectedVersion) + '\r?\n'
     $readme = Get-Content -Raw (Join-Path $Directory "README.txt")
     if ($readme -notmatch $readmeVersion -or
-        $readme -notmatch '(?m)^Source repository: https://github\.com/montronedsp/SWARAXT\r?$') {
+        $readme -notmatch '(?m)^Source repository: https://github\.com/Almeriya/usr39849123\r?$') {
         throw "Package README version or source repository is incorrect"
     }
     foreach ($file in Get-ChildItem -LiteralPath $Directory -Recurse -File -Include *.txt,*.md) {
@@ -39,9 +39,9 @@ if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
 $artifactsDir = [IO.Path]::GetFullPath($OutputDirectory)
 $workspace = Join-Path $artifactsDir "windows-package"
 $stageRoot = Join-Path $workspace "Swara XT"
-$packageName = "SwaraXT-Windows-x64-v$version.zip"
+$packageName = "SwaraXTPro-Windows-x64-v$version.zip"
 $packagePath = Join-Path $artifactsDir $packageName
-if ($packageName -ne "SwaraXT-Windows-x64-v1.4.2.zip") { throw "Invalid package filename" }
+if ($packageName -ne "SwaraXTPro-Windows-x64-v1.5.0.zip") { throw "Invalid package filename" }
 
 if (-not (Test-Path (Join-Path $artefacts "VST3/Swara XT.vst3"))) {
     throw "Release VST3 not found under $artefacts"
@@ -93,7 +93,7 @@ Copy-Item -Force (Join-Path $repoRoot "resources/Fonts/OFL-1.1.txt") (Join-Path 
 Copy-Item (Join-Path $repoRoot "packaging/SOURCE.txt") (Join-Path $stageRoot "SOURCE.txt")
 $sourceRevision = git -C $repoRoot rev-parse HEAD
 if ($LASTEXITCODE -ne 0) { throw "Cannot identify package source revision" }
-Add-Content -LiteralPath (Join-Path $stageRoot "SOURCE.txt") -Value "`nPackage source revision: $sourceRevision`nPackage source URL: https://github.com/montronedsp/SWARAXT/tree/$sourceRevision"
+Add-Content -LiteralPath (Join-Path $stageRoot "SOURCE.txt") -Value "`nPackage source revision: $sourceRevision`nPackage source URL: https://github.com/Almeriya/usr39849123/tree/$sourceRevision"
 Assert-PackageDocumentation $stageRoot $version
 if (-not (Test-Path -LiteralPath (Join-Path $stageRoot "Skin Examples/manufacturer_mark_example.svg"))) {
     throw "Staged Skin Examples incomplete"
@@ -115,9 +115,9 @@ Compress-Archive -Path $stageRoot -DestinationPath $packagePath -Force
 $hash = (Get-FileHash $packagePath -Algorithm SHA256).Hash
 $checksumFile = Join-Path $artifactsDir "checksums-v$version.txt"
 @(
-    "SHA-256 checksums for Swara XT $version",
+    "SHA-256 checksums for SWARA XT PRO $version",
     "Release source: $(git -C $repoRoot rev-parse HEAD)",
-    "Repository: https://github.com/montronedsp/SWARAXT",
+    "Repository: https://github.com/Almeriya/usr39849123",
     "",
     "$hash  $packageName"
 ) | Set-Content -Encoding ascii $checksumFile

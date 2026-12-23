@@ -14,6 +14,7 @@ import tempfile
 parser = argparse.ArgumentParser(description='Exercise the installer in an isolated HOME')
 parser.add_argument('installer', type=pathlib.Path)
 parser.add_argument('--upgrade', nargs=2, type=pathlib.Path, metavar=('PREVIOUS_ARCHIVE', 'CURRENT_ARCHIVE'))
+parser.add_argument('--archive', nargs=2, type=pathlib.Path, metavar=('ARCHIVE', 'CHECKSUMS'))
 args = parser.parse_args()
 root=pathlib.Path(tempfile.mkdtemp(prefix='swara-installer-contracts-'))
 script=args.installer.resolve();rows=[]
@@ -23,12 +24,12 @@ name=pathlib.Path(sys.argv[0]).name;a=sys.argv[1:];fault=os.environ.get('FAULT',
 if name=='curl':
     url=a[-1]
     tag = os.environ.get('FIXTURE_TAG', 'v1.2.3')
-    base = 'https://github.com/montronedsp/SWARAXT/releases'
+    base = 'https://github.com/Almeriya/usr39849123/releases'
     download = f'{base}/download/{tag}'
-    archive = f'SwaraXT-Linux-x86_64-{tag}.tar.gz'
+    archive = f'SwaraXTPro-Linux-x86_64-{tag}.tar.gz'
     if url == f'{base}/latest':
         print(f'{base}/tag/{tag}', end=''); sys.exit(0)
-    if url == f'https://api.github.com/repos/montronedsp/SWARAXT/releases/tags/{tag}':
+    if url == f'https://api.github.com/repos/Almeriya/usr39849123/releases/tags/{tag}':
         assets = [] if fault == 'missing-checksum' else [
             {'name': archive, 'digest': 'sha256:' + os.environ['SHA']}]
         print(json.dumps({'assets': assets})); sys.exit(0)
@@ -77,7 +78,7 @@ for case in ['fresh','upgrade','checksum','missing-checksum','api-fallback','leg
     hashes=lambda:{str(p.relative_to(home)):hashlib.sha256(p.read_bytes()).hexdigest() for p in home.rglob('*') if p.is_file()}
     before_hashes=hashes()
     env=dict(os.environ,TMPDIR=str(downloads),HOME=str(home),PATH=str(bin)+':/usr/bin:/bin',ASSET=str(asset),SHA=hashlib.sha256(asset.read_bytes()).hexdigest(),FAULT=case,
-             FIXTURE_TAG='v1.2.3' if case in ('legacy-only', 'api-fallback') else 'v1.4.2')
+             FIXTURE_TAG='v1.2.3' if case in ('legacy-only', 'api-fallback') else 'v1.5.0')
     result=subprocess.run(['bash',str(script)],env=env,capture_output=True,text=True);log=result.stdout+result.stderr
     oldcopies=lambda:[str(p.relative_to(home)) for p in home.rglob('plugin.so') if p.read_text()=='old-vst']
     before=oldcopies();again=None
@@ -97,49 +98,64 @@ for case in ['fresh','upgrade','checksum','missing-checksum','api-fallback','leg
     (test/'execution.log').write_text(log)
     rows.append(dict(beforeHashes=before_hashes,afterHashes=hashes(),case=case,exit=result.returncode,secondExit=again,oldCopiesBeforeRepeat=before,oldCopiesFinal=preserved,pass_=ok,fixture=str(test)))
 
-def run_archive_upgrade(previous, current):
-    test = root / 'published-archive-upgrade'
+def run_archives(previous, current, manifest):
+    import re
+    test = root / 'pro-archive-installation'
     home = test / 'home'
     downloads = test / 'downloads'
-    shim_bin = test / 'bin'
-    for folder in (home, downloads, shim_bin):
-        folder.mkdir(parents=True)
-    curl = shim_bin / 'curl'
-    curl.write_text(shim)
-    curl.chmod(0o755)
+    home.mkdir(parents=True)
+    downloads.mkdir()
     plugin = 'Swara XT.vst3/Contents/'
     members = {
         'VST3/' + plugin + 'x86_64-linux/Swara XT.so': '.vst3/' + plugin + 'x86_64-linux/Swara XT.so',
         'VST3/' + plugin + 'Resources/moduleinfo.json': '.vst3/' + plugin + 'Resources/moduleinfo.json',
         'Standalone/Swara XT': '.local/bin/swara-xt',
     }
-    for case, tag, archive in (('archive-fresh', 'v1.4.1', previous),
-                               ('archive-upgrade', 'v1.4.2', current),
-                               ('archive-repeat', 'v1.4.2', current)):
-        if archive.name != f'SwaraXT-Linux-x86_64-{tag}.tar.gz':
-            raise ValueError(f'Unexpected archive filename: {archive.name}')
+    scenarios = [('archive-fresh', current, manifest), ('archive-repeat', current, manifest)]
+    if previous:
+        scenarios = [('archive-fresh', previous, None), ('archive-upgrade', current, manifest),
+                     ('archive-repeat', current, manifest)]
+    env = dict(os.environ, HOME=str(home), TMPDIR=str(downloads), PATH='/usr/bin:/bin')
+    for case, archive, checksums in scenarios:
+        match = re.fullmatch(r'SwaraXTPro-Linux-x86_64-v([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz', archive.name)
+        if not match:
+            raise ValueError(f'Unexpected Pro archive filename: {archive.name}')
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-        env = dict(os.environ, HOME=str(home), TMPDIR=str(downloads),
-                   PATH=f'{shim_bin}:/usr/bin:/bin', ASSET=str(archive.resolve()),
-                   SHA=digest, FIXTURE_TAG=tag, FAULT='')
-        result = subprocess.run(['bash', str(script)], env=env, capture_output=True, text=True)
+        if checksums is None:
+            checksums = test / f'{case}.sha256'
+            checksums.write_text(f'{digest}  {archive.name}\n')
+        result = subprocess.run(['bash', str(script), '--archive', str(archive), str(checksums)],
+                                env=env, capture_output=True, text=True)
         (test / f'{case}.log').write_text(result.stdout + result.stderr)
         with tarfile.open(archive, 'r:gz') as package:
             verified = all((home / dest).is_file()
                            and (home / dest).read_bytes() == package.extractfile('Swara XT/' + member).read()
                            for member, dest in members.items())
         ok = (result.returncode == 0 and verified
-              and f'SWARA XT {tag[1:]} installed successfully.' in result.stdout
+              and f'SWARA XT PRO {match[1]} installed successfully.' in result.stdout
               and 'Checksum verified.' in result.stdout
               and os.access(home / '.local/bin/swara-xt', os.X_OK)
               and not any(downloads.iterdir())
               and not any(p.name.endswith(('.stage', '.backup', '-install.lock')) for p in home.rglob('*')))
-        rows.append(dict(case=case, tag=tag, archiveSha256=digest, exit=result.returncode,
+        rows.append(dict(case=case, version=match[1], archiveSha256=digest, exit=result.returncode,
                          fixture=str(test), pass_=ok))
         if not ok:
-            break
+            return
+
+    invalid = test / 'wrong.sha256'
+    invalid.write_text(f'{"0" * 64}  {current.name}\n')
+    before = {name: (home / name).read_bytes() for name in members.values()}
+    result = subprocess.run(['bash', str(script), '--archive', str(current), str(invalid)],
+                            env=env, capture_output=True, text=True)
+    (test / 'local-checksum-negative.log').write_text(result.stdout + result.stderr)
+    rows.append(dict(case='local-checksum-negative', exit=result.returncode, fixture=str(test),
+                     pass_=result.returncode != 0 and 'SHA-256 mismatch' in result.stderr
+                     and all((home / name).read_bytes() == value for name, value in before.items()))
 
 
-if args.upgrade and all(row['pass_'] for row in rows):
-    run_archive_upgrade(*args.upgrade)
+if all(row['pass_'] for row in rows):
+    if args.upgrade:
+        run_archives(*args.upgrade, None)
+    if args.archive:
+        run_archives(None, *args.archive)
 print(json.dumps(rows,indent=2));sys.exit(any(not r['pass_'] for r in rows))

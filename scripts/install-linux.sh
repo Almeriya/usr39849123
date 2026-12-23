@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repo="montronedsp/SWARAXT"
+repo="Almeriya/usr39849123"
 github="https://github.com/${repo}"
 
-echo "SWARA XT Linux Installer"
+echo "SWARA XT PRO Linux Installer"
 echo "------------------------"
 echo
 
@@ -16,7 +16,6 @@ require_cmd() {
     fi
 }
 
-require_cmd curl
 require_cmd tar
 require_cmd sha256sum
 
@@ -36,27 +35,44 @@ case "${arch}" in
         ;;
 esac
 
-echo "Finding latest release..."
-latest_url="$(curl -fsSL --proto '=https' --tlsv1.2 \
-    -o /dev/null -w '%{url_effective}' "${github}/releases/latest")"
-tag="${latest_url##*/}"
+if [[ $# -eq 0 ]]; then
+    require_cmd curl
+    echo "Finding latest release..."
+    latest_url="$(curl -fsSL --proto '=https' --tlsv1.2 \
+        -o /dev/null -w '%{url_effective}' "${github}/releases/latest")"
+    tag="${latest_url##*/}"
 
-if [[ -z "${tag}" || "${tag}" == "latest" ]]; then
-    echo "Unable to resolve the latest GitHub release tag." >&2
+    if [[ -z "${tag}" || "${tag}" == "latest" ]]; then
+        echo "Unable to resolve the latest GitHub release tag." >&2
+        exit 1
+    fi
+
+    if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "Unexpected release tag: ${tag}" >&2
+        exit 1
+    fi
+
+    version="${tag#v}"
+    archive="SwaraXTPro-Linux-${arch}-v${version}.tar.gz"
+    asset_base="${github}/releases/download/${tag}"
+
+    echo "Latest version: ${version}"
+    echo
+
+elif [[ $# -eq 3 && "$1" == "--archive" ]]; then
+    local_archive="$2"
+    local_manifest="$3"
+    archive="${local_archive##*/}"
+    if [[ ! -f "$local_archive" || ! -f "$local_manifest" ||
+          ! "$archive" =~ ^SwaraXTPro-Linux-x86_64-v([0-9]+\.[0-9]+\.[0-9]+)\.tar\.gz$ ]]; then
+        echo "Expected a SWARA XT PRO Linux x86_64 archive and its checksum manifest." >&2
+        exit 1
+    fi
+    version="${BASH_REMATCH[1]}"
+else
+    echo "Usage: $0 [--archive ARCHIVE CHECKSUMS]" >&2
     exit 1
 fi
-
-if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Unexpected release tag: ${tag}" >&2
-    exit 1
-fi
-
-version="${tag#v}"
-archive="SwaraXT-Linux-${arch}-v${version}.tar.gz"
-asset_base="${github}/releases/download/${tag}"
-
-echo "Latest version: ${version}"
-echo
 
 tmp="$(mktemp -d)"
 cleanup() {
@@ -151,14 +167,14 @@ sys.exit(1)
     return 1
 }
 
-echo "Downloading ${archive}..."
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 \
-    -o "${tmp}/${archive}" "${asset_base}/${archive}"
-
-expected=""
-if ! expected="$(resolve_expected_checksum)"; then
-    echo "Unable to resolve SHA-256 checksum for ${archive}." >&2
-    exit 1
+if [[ -n "${local_archive:-}" ]]; then
+    cp -- "$local_archive" "${tmp}/${archive}"
+    expected="$(parse_checksum_manifest "$local_manifest")" || expected=""
+else
+    echo "Downloading ${archive}..."
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --retry-delay 1 \
+        -o "${tmp}/${archive}" "${asset_base}/${archive}"
+    expected="$(resolve_expected_checksum)" || expected=""
 fi
 if [[ -z "${expected}" || ! "${expected}" =~ ^[0-9a-fA-F]{64}$ ]]; then
     echo "Unable to resolve SHA-256 checksum for ${archive}." >&2
@@ -284,7 +300,7 @@ standalone_published=true
 rm -rf "${vst3_backup}" "${standalone_backup}"
 
 echo
-echo "SWARA XT ${version} installed successfully."
+echo "SWARA XT PRO ${version} installed successfully."
 echo
 echo "VST3:"
 echo "${vst3_dest}"

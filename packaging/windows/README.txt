@@ -1,5 +1,9 @@
-Swara XT 1.4.2
+SWARA XT PRO 1.5.0
 MontroneDSP
+
+SWARA XT and SWARA XT PRO share a VST3 identity and bundle name.
+Back up the installed bundle before replacing one edition with the other.
+A host may treat both editions as the same plug-in.
 
 Windows requirements
 --------------------
@@ -25,7 +29,7 @@ Skin Examples
 The Skin Examples folder contains starter SVG/PNG/TXT assets
 (manufacturer mark watermark, column decoration, background, and colours).
 Load them directly from the synthesizer editor context menus.
-The separate Skin Editor application is not included in version 1.4.2.
+The separate Skin Editor application is not included in version 1.5.0.
 Additional SVG decorations are in Skin Examples/Decorations.
 Installed user copies live under:
 
@@ -37,7 +41,7 @@ support@montronedsp.com
 
 Source and licences
 -------------------
-Source repository: https://github.com/montronedsp/SWARAXT
+Source repository: https://github.com/Almeriya/usr39849123
 
 Swara XT software is licensed under GPL-3.0-or-later. See LICENSE.txt.
 Third-party notices are in THIRD_PARTY_NOTICES.txt. Attribution and CC BY-SA
